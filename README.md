@@ -79,6 +79,8 @@ For programs you keep in a folder and run from there, such as `E:\Programs\Rufus
 
    Every file that gets replaced is copied to `<your folder>\_Old versions\<App> <old version>\` first. Nothing is deleted. Apps that winget only has as an installer say **installer only** and are left alone.
 
+![Portable apps](docs/screenshots/portable-apps.png)
+
 Some apps don't put a version in their .exe (they show **No version in the exe**), and some write a different number there from winget's, so check the release notes if a result looks odd.
 
 ### Unattended mode (Task Scheduler or Intune)
