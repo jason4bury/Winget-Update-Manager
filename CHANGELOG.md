@@ -8,6 +8,32 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.05] - 2026-11-30
+### Added
+- **Portable apps.** A new Portable Apps section checks a folder of programs that run from a folder
+  instead of being installed (for example `E:\Programs`, one folder per app) for newer versions in winget.
+  - **Choose Folder...** picks the folder; it's remembered in the settings.
+  - **Check Portable Apps** picks each app's main .exe (the one named most like its folder, leaving out
+    uninstallers, updaters and bundled tools), reads its version and compares it with winget's newest.
+    The list shows Your version, Latest and a Status for each app. Folders starting with `_` are skipped.
+  - Apps are matched to winget by name. A suggested match says "check the match" until it's confirmed.
+  - **Match Selected...** confirms or changes an app's winget package, picks a different .exe, or marks
+    the app as not in winget. Matches are saved in `portable-apps.json` beside `settings.json`.
+  - **Update Selected** downloads the new version with `winget download` and copies it into the app's
+    folder: a single .exe replaces the old one, a zip is unpacked over the folder. Every file it replaces is
+    copied to `_Old versions\<App> <old version>\` in the portable apps folder first, files the new
+    version doesn't have (settings, for example) are left alone, and running apps have to be closed first.
+    Packages that only come as an installer are marked "installer only" and left alone.
+- Help and About cover portable apps.
+
+### Changed
+- The window title shows the version: "Winget Update Manager v1.05".
+- The window opens wider (2200 x 1120), so the Status column and the status line have room. A size saved by
+  an older version is ignored once; after that your own size and position are remembered as before.
+
+### Fixed
+- The bouncing mascot on the progress card had the top of its head cut off at the top of each hop.
+
 ## [1.04] - 2026-11-30
 ### Changed
 - Slim rounded scrollbars, as in the Home Launcher: a thin handle with no arrow buttons that widens a little

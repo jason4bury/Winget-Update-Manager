@@ -6,7 +6,7 @@
 
 A friendly window for winget: check for updates, upgrade, install and remove apps without the command line.
 
-![Version](https://img.shields.io/badge/version-v1.04-5B7CFA)
+![Version](https://img.shields.io/badge/version-v1.05-5B7CFA)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell&logoColor=white)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
@@ -18,6 +18,7 @@ A friendly window for winget: check for updates, upgrade, install and remove app
 - **Upgrade All**, or **Upgrade Selected** for one or several apps (Ctrl+click or Shift+click to pick more than one).
 - **Search** winget's sources and **Install Selected** from the results.
 - **Installed Apps** lists everything on the PC, including apps that didn't come from winget, with **Uninstall Selected**.
+- **Portable apps**: point it at a folder of programs that run from a folder instead of being installed (one folder per app), and it reads each app's version from its .exe and compares it with winget. Matches are suggested by name and confirmed once. **Update Selected** downloads the new version and copies it into the app's folder, keeping every replaced file in `_Old versions` first.
 - **Exclude Selected** keeps chosen apps out of Upgrade All. Exclusions are winget pins, so they also apply to `winget upgrade --all` and to unattended mode.
 - **Export List** and **Import List** copy a set of apps from one PC to another (`winget export` / `winget import`).
 - **Details pane** that fills in by itself when you select an app: the publisher, licence, description, release notes and tags, plus Homepage and Release Notes buttons.
@@ -40,7 +41,7 @@ A friendly window for winget: check for updates, upgrade, install and remove app
 
 ## 📦 Installation
 
-1. Download `Winget-Update-Manager-v1.04.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
+1. Download `Winget-Update-Manager-v1.05.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
 2. Double-click **Winget Update Manager.cmd** in the unzipped folder. It makes a **Winget Update Manager** shortcut there and in the Start menu, and starts the app. From then on, use the shortcut, the Start menu or a pinned taskbar button.
 
 The app asks for administrator rights (UAC) each time it starts. Nothing is installed and no Windows settings are changed. The shortcut runs the script with PowerShell's execution policy bypassed for that run only.
@@ -64,6 +65,21 @@ Double-click **Build.cmd** in the repo folder. It reads `build.json`, checks eve
 ## 🚀 Usage
 
 Start Winget Update Manager (the shortcut, the Start menu, or **Winget Update Manager.cmd**) and accept the UAC prompt. It checks for updates straight away. Use the sidebar to switch between updates, search results, installed apps and excluded apps, then select apps in the list and use the matching **Selected** button. Type in the filter box to narrow the list; it only changes what's shown.
+
+### Portable apps
+
+For programs you keep in a folder and run from there, such as `E:\Programs\Rufus\rufus.exe`, that Windows doesn't know are installed.
+
+1. Click **Choose Folder...** under Portable Apps and pick the folder that holds them. Each app needs its own folder inside it; folders starting with `_` are skipped.
+2. Click **Check Portable Apps**. For each app it picks the main .exe (the one named most like its folder, leaving out uninstallers, updaters and bundled tools such as ffmpeg), reads its version and looks the app up in winget.
+3. A match found by name shows **check the match** until you confirm it. Select the app and click **Match Selected...** to confirm it, search for a different package, choose a different .exe, or mark it **Not in winget** so it isn't checked again.
+4. Select apps that say **Update available** and click **Update Selected**. Close them first. winget downloads each new version (checking its hash), and:
+   - a single .exe replaces the app's .exe (a version in its name, like `rufus-4.6.exe`, becomes the new version);
+   - a zip is unpacked over the app's folder, so files the new version doesn't have, like settings, stay as they are.
+
+   Every file that gets replaced is copied to `<your folder>\_Old versions\<App> <old version>\` first. Nothing is deleted. Apps that winget only has as an installer say **installer only** and are left alone.
+
+Some apps don't put a version in their .exe (they show **No version in the exe**), and some write a different number there from winget's, so check the release notes if a result looks odd.
 
 ### Unattended mode (Task Scheduler or Intune)
 
@@ -112,6 +128,9 @@ Some packages list a different version in winget from the one the app reports to
 | Settings (checkboxes, window size and position, log height) | `%APPDATA%\Winget Update Manager\settings.json` |
 | Unattended mode logs | `%ProgramData%\Winget Update Manager\Logs\upgrade-<date>-<time>.log` |
 | Excluded apps | Stored by winget itself as pins (`winget pin list`) |
+| Portable apps folder | `PortableFolder` in `settings.json` (set with **Choose Folder...**) |
+| Portable app matches (winget package, chosen .exe, not in winget) | `%APPDATA%\Winget Update Manager\portable-apps.json`, keyed by each app's folder name |
+| Files replaced by portable updates | `<your portable apps folder>\_Old versions\` |
 
 Settings from versions before v1.00 (`%APPDATA%\WingetUpdateManager`) are copied across on first run. There is no other configuration and no config file to edit.
 
