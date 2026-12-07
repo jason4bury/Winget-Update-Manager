@@ -72,7 +72,7 @@ param(
 # The app's display name, used for the window, dialogs and the settings/log folders.
 $script:AppName    = 'Winget Update Manager'
 # Must match the newest version in CHANGELOG.md (Build.cmd checks they agree).
-$script:AppVersion = '1.05'
+$script:AppVersion = '1.06'
 # Taskbar ID, the same one the shortcut carries, so the taskbar button shows this app's icon
 # and a pinned button starts the app (see New-WingetUpdateManagerShortcut.ps1).
 $script:AppId      = 'jason4bury.Winget-Update-Manager'
@@ -488,6 +488,58 @@ function Stop-ProcessTree {
     } catch { }
 }
 
+# ---------------------------------------------------------------------------
+# "Updates itself": apps winget lists an update for but can't install it. The usual
+# reason is how the app was installed - e.g. Docker Desktop put in just for you (in your
+# own user folder) while winget's package only has an installer for everyone. winget then
+# says "no applicable upgrade" and Upgrade All skips it without a word, so the app keeps
+# appearing in the list. Each update is checked once and the answer kept here.
+# ---------------------------------------------------------------------------
+$script:selfUpdateCachePath = Join-Path $env:APPDATA "$($script:AppName)\updates-itself.json"
+$script:selfUpdateCache = @{}
+
+function Import-SelfUpdateCache {
+    $script:selfUpdateCache = @{}
+    try {
+        if (-not (Test-Path -LiteralPath $script:selfUpdateCachePath)) { return }
+        $data = Get-Content -LiteralPath $script:selfUpdateCachePath -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($p in $data.PSObject.Properties) {
+            $script:selfUpdateCache[$p.Name] = [PSCustomObject]@{
+                Available = [string]$p.Value.Available; Scope = [string]$p.Value.Scope; UpdatesItself = [bool]$p.Value.UpdatesItself
+            }
+        }
+    } catch { $script:selfUpdateCache = @{} }
+}
+
+function Export-SelfUpdateCache {
+    try {
+        $folder = Split-Path -Parent $script:selfUpdateCachePath
+        if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+        $out = [ordered]@{}
+        foreach ($k in ($script:selfUpdateCache.Keys | Sort-Object)) { $out[$k] = $script:selfUpdateCache[$k] }
+        ([PSCustomObject]$out | ConvertTo-Json -Depth 3) | Set-Content -LiteralPath $script:selfUpdateCachePath -Encoding UTF8
+    } catch { }
+}
+
+function Get-SelfUpdateEntry {
+    # The kept answer for this row, if it was checked for the version on offer now.
+    param($Row)
+    $e = $script:selfUpdateCache[[string]$Row.Id]
+    if ($e -and $e.Available -eq [string]$Row.Available) { return $e }
+    return $null
+}
+
+function Get-SelfUpdateNote {
+    param($Row, [string]$Scope)
+    $how = if ($Scope -eq 'Machine') {
+        'is installed for everyone on this PC, but winget only has an installer that puts it in just for you'
+    } else {
+        'is installed just for you (in your own user folder), but winget only has an installer that puts it in for everyone'
+    }
+    return ("Note: {0} {1},`r`nso winget can't install this update ({2} offered). Upgrade All skips it and Upgrade Selected leaves it alone.`r`n" +
+        "Update it from inside the app itself (its own update or ""check for updates"" option). It's marked ""Updates itself"" in the list.") -f $Row.Name, $how, $Row.Available
+}
+
 # ===========================================================================
 # Unattended mode: -UpgradeAll. No window; log to file; exit with winget's code.
 # ===========================================================================
@@ -551,6 +603,13 @@ if ($script:cliMode) {
             Remove-NewDesktopShortcut -Before $before -RelatedNames $names
             Start-Sleep -Seconds 2
         }
+    }
+
+    # Apps the window has already found winget can't update (see "Updates itself").
+    Import-SelfUpdateCache
+    foreach ($r in $pending) {
+        $e = Get-SelfUpdateEntry -Row $r
+        if ($e -and $e.UpdatesItself) { Write-AppLog ("`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $r -Scope $e.Scope)) }
     }
 
     $hex = '0x{0:X8}' -f [int]$result.ExitCode
@@ -1692,7 +1751,9 @@ function Set-GridColumn {
     $dataGrid.Columns[2].Header = if ($portable) { 'Your version' } else { 'Version' }
     $dataGrid.Columns[3].Header = if ($portable) { 'Latest' } else { 'Available' }
     $dataGrid.Columns[4].Header = if ($portable) { 'Status' } else { 'Source' }
-    $dataGrid.Columns[4].Binding = New-Object System.Windows.Data.Binding($(if ($portable) { 'Status' } else { 'Source' }))
+    # The updates list shows "Updates itself" there for apps winget can't update.
+    $bindTo = if ($portable) { 'Status' } elseif ($Mode -eq 'updates') { 'SourceLabel' } else { 'Source' }
+    $dataGrid.Columns[4].Binding = New-Object System.Windows.Data.Binding($bindTo)
     $dataGrid.Columns[4].Width = New-Object System.Windows.Controls.DataGridLength($(if ($portable) { 1.6 } else { 1 }), 'Star')
 }
 
@@ -2586,7 +2647,15 @@ function Start-NextQueuedPackage {
             }
             'upgrade' {
                 $verb = 'Upgrading'
-                $wingetArgs = "upgrade --id `"$id`" $exact $(Get-SourceArg) --accept-package-agreements $common"
+                $self = Get-SelfUpdateEntry -Row $item
+                if ($self -and $self.UpdatesItself) {
+                    # winget would only answer "no applicable upgrade" - say why instead.
+                    Write-AppLog ("`r`n===== Skipping$counter : $($item.Name) - it updates itself =====`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $item -Scope $self.Scope))
+                    Add-QueueResult -Item $item -Status 'Skipped' -Note 'updates itself - use its own updater'
+                    $skip = $true
+                } else {
+                    $wingetArgs = "upgrade --id `"$id`" $exact $(Get-SourceArg) --accept-package-agreements $common"
+                }
             }
             'uninstall' {
                 $verb = 'Uninstalling'
@@ -2646,6 +2715,10 @@ function Complete-PackageQueue {
             default {
                 if ($r.ExitCode -eq 0) {
                     Write-AppLog "  OK         $label`r`n"
+                } elseif ([int]$r.ExitCode -eq -1978335189) {
+                    # 0x8A15002B: winget has the update but no installer that fits this install
+                    # (often installed just for you while winget's installer is for everyone).
+                    Write-AppLog "  NOT DONE   $label - winget has no installer that fits how this app is installed; use the app's own updater`r`n"
                 } elseif ($null -eq $r.ExitCode) {
                     Write-AppLog "  CHECK      $label - exit code unavailable, see the log above`r`n"
                 } else {
@@ -3199,6 +3272,103 @@ function Complete-PortableCheck {
     Set-UiBusy -Busy $false -Status $status
 }
 
+# Background check for "Updates itself": how each app was installed ("winget list --details"
+# gives Installed Scope: User or Machine), then whether winget has an installer for that
+# scope ("winget show --scope" says "No applicable installer found" when it hasn't).
+$script:SelfUpdateCheckScript = @'
+param([string]$JobFile, [string]$Winget)
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+$jobs = @(Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
+$common = @('--accept-source-agreements', '--disable-interactivity')
+$n = 0
+foreach ($j in $jobs) {
+    $n++
+    Write-Output ("@@STEP`t{0}`t{1}`t{2}" -f $n, $jobs.Count, $j.Name)
+    $scope = ''
+    $lines = @(& $Winget list --id $j.Id --exact --details @common 2>&1 | ForEach-Object { [string]$_ })
+    foreach ($l in $lines) { if ($l -match '^\s*Installed Scope:\s*(User|Machine)\b') { $scope = $Matches[1]; break } }
+    $fits = 'yes'
+    if ($scope) {
+        $src = if ($j.Source) { @('--source', $j.Source) } else { @() }
+        $show = @(& $Winget show --id $j.Id --exact --scope $scope.ToLowerInvariant() @src @common 2>&1 | ForEach-Object { [string]$_ })
+        if (@($show | Where-Object { $_ -match 'No applicable installer found' }).Count -gt 0) { $fits = 'no' }
+    }
+    Write-Output ("@@SELF`t{0}`t{1}`t{2}" -f $j.Id, $scope, $fits)
+    $how = switch ($scope) { 'User' { 'installed just for you' } 'Machine' { 'installed for everyone' } default { "install type not reported" } }
+    if ($fits -eq 'no') { Write-Output ("{0}: {1}, and winget has no installer for that - it updates itself" -f $j.Name, $how) }
+    else { Write-Output ("{0}: {1}, winget can update it" -f $j.Name, $how) }
+}
+'@
+
+function Set-SelfUpdateMark {
+    # Fills in what the updates list shows in its last column: the source, or "Updates itself".
+    param([object[]]$Rows)
+    foreach ($r in $Rows) {
+        $e = Get-SelfUpdateEntry -Row $r
+        $self = [bool]($e -and $e.UpdatesItself)
+        $label = if ($self) { 'Updates itself' } else { [string]$r.Source }
+        $r | Add-Member -NotePropertyName UpdatesItself -NotePropertyValue $self -Force
+        $r | Add-Member -NotePropertyName SourceLabel -NotePropertyValue $label -Force
+    }
+}
+
+function Write-SelfUpdateNote {
+    # A note in the log for each app that updates itself, and a status line that says so.
+    param([object[]]$Rows)
+    $self = @($Rows | Where-Object { $_.UpdatesItself })
+    if ($self.Count -eq 0) { return }
+    foreach ($r in $self) {
+        $e = Get-SelfUpdateEntry -Row $r
+        Write-AppLog ("`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $r -Scope $(if ($e) { $e.Scope } else { 'User' })))
+    }
+    $others = $Rows.Count - $self.Count
+    $what = if ($self.Count -eq 1) { "$($self[0].Name) updates itself" } else { "$($self.Count) apps update themselves" }
+    $txtStatus.Text = if ($others -eq 0) {
+        "$what - winget can't install that update. See the note in the log."
+    } elseif ($others -eq 1) {
+        "1 update ready to install. $what - see the note in the log."
+    } else {
+        "$others updates ready to install. $what - see the note in the log."
+    }
+}
+
+function Start-SelfUpdateCheck {
+    # Checks the updates winget offers that haven't been checked yet; the rest use the
+    # kept answers, so this only takes time when a new update turns up.
+    param([object[]]$Rows)
+    $ellipsis = [string][char]0x2026
+    $jobs = @($Rows | Where-Object {
+        $_.Id -and -not ([string]$_.Id).EndsWith($ellipsis) -and $_.Available -and -not (Get-SelfUpdateEntry -Row $_)
+    } | ForEach-Object { [PSCustomObject]@{ Name = $_.Name; Id = $_.Id; Source = $_.Source } })
+    if ($jobs.Count -eq 0) {
+        Write-SelfUpdateNote -Rows $Rows
+        return
+    }
+    $script:selfCheckStatus = $txtStatus.Text
+    Start-PortableScript -Body $script:SelfUpdateCheckScript -Jobs $jobs -Mode 'selfCheck' `
+        -StatusText 'Checking winget can install these updates...' `
+        -LogPrefix "`r`n> Checking winget can install $($jobs.Count) new update(s) (once per update)."
+}
+
+function Complete-SelfUpdateCheck {
+    param([string[]]$Lines)
+    Remove-PortableTemp
+    foreach ($l in $Lines) {
+        $p = $l.Split("`t")
+        if ($p[0] -ne '@@SELF' -or $p.Count -lt 4) { continue }
+        $row = @($script:lastUpdateRows | Where-Object { $_.Id -eq $p[1] }) | Select-Object -First 1
+        if (-not $row) { continue }
+        $script:selfUpdateCache[$p[1]] = [PSCustomObject]@{
+            Available = [string]$row.Available; Scope = $p[2]; UpdatesItself = ($p[3] -eq 'no')
+        }
+    }
+    Export-SelfUpdateCache
+    Set-SelfUpdateMark -Rows $script:lastUpdateRows
+    $dataGrid.Items.Refresh()
+    Set-UiBusy -Busy $false -Status $script:selfCheckStatus
+    Write-SelfUpdateNote -Rows $script:lastUpdateRows
+}
+
 function Show-PortableMatchDialog {
     # Pick which winget package an app is (or that it isn't in winget), and which
     # exe in its folder is the program to read the version from.
@@ -3660,6 +3830,12 @@ function Complete-Cancel {
             $dataGrid.Items.Refresh()
             Set-UiBusy -Busy $false -Status 'Stopped. No worries.'
         }
+        'selfCheck' {
+            # The list is already showing; the unchecked updates just aren't marked this time.
+            Write-AppLog "`r`n----- Check stopped -----`r`n"
+            Remove-PortableTemp
+            Set-UiBusy -Busy $false -Status $script:selfCheckStatus
+        }
         'portableUpdate' {
             Write-AppLog ("`r`n----- Cancelled. The app being updated may be only part-way done: its replaced files " +
                 "are in $(Join-Path $script:PortableFolder '_Old versions'). -----`r`n")
@@ -3714,7 +3890,7 @@ $timer.Add_Tick({
     }
 
     # Portable app checks and updates report each app as "@@STEP<tab>n<tab>total<tab>name".
-    if ($script:mode -in @('portableCheck', 'portableUpdate') -and $soFar) {
+    if ($script:mode -in @('portableCheck', 'portableUpdate', 'selfCheck') -and $soFar) {
         $steps = [regex]::Matches($soFar, '(?m)^@@STEP\t(\d+)\t(\d+)\t([^\r\n]*)')
         if ($steps.Count -gt 0) {
             $last  = $steps[$steps.Count - 1]
@@ -3730,7 +3906,7 @@ $timer.Add_Tick({
     if ($script:streamToLog) {
         $content = $soFar
         if ($content -and $content.Length -gt $script:lastOutLength) {
-            if ($script:mode -in @('portableCheck', 'portableUpdate')) {
+            if ($script:mode -in @('portableCheck', 'portableUpdate', 'selfCheck')) {
                 # Whole lines only, without the @@ lines meant for the app itself.
                 $chunk = $content.Substring($script:lastOutLength)
                 $cut   = $chunk.LastIndexOf("`n")
@@ -3787,6 +3963,7 @@ $timer.Add_Tick({
                 $rows = @(ConvertFrom-WingetUpgradeTable -Lines $lines)
                 Set-MissingSource -Rows $rows -Source $script:listSource
                 $script:lastUpdateRows = $rows
+                Set-SelfUpdateMark -Rows $rows
                 Set-GridItem -Rows $rows -Mode 'updates' -Failed:$listFailed
                 Set-UiBusy -Busy $false -Status $(if ($listFailed) { $failedStatus } elseif ($rows.Count -eq 0) { "All up to date - nothing to do!" } elseif ($rows.Count -eq 1) { '1 update ready to install.' } else { "$($rows.Count) updates ready to install." })
                 if (-not $listFailed) { Write-AppLog "`r`n$($rows.Count) update(s) available.`r`n" }
@@ -3805,6 +3982,11 @@ $timer.Add_Tick({
                     Set-UiBusy -Busy $false -Status "$($stuck[0].Name) is still listed after upgrading - see the note in the log."
                 }
                 $script:JustUpgraded = @()
+                # Then say which apps winget can't update (checking any new ones first).
+                if (-not $listFailed -and $rows.Count -gt 0) { Start-SelfUpdateCheck -Rows $rows }
+            }
+            'selfCheck' {
+                Complete-SelfUpdateCheck -Lines $lines
             }
             'search' {
                 $rows = @(ConvertFrom-WingetUpgradeTable -Lines $lines)
@@ -4072,6 +4254,10 @@ $txtSearchQuery.Add_KeyDown({
 # ---------------------------------------------------------------------------
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
+        'Apps winget can''t update (such as Docker Desktop installed just for you) are marked "Updates itself", with a note saying why and what to do',
+        'Upgrade Selected leaves those apps alone instead of failing, and the summary explains a "no installer fits" result'
+    )
+    '1.05' = @(
         'Portable Apps: checks a folder of apps that run from a folder (not installed) for newer versions in winget',
         'Match Selected picks each app''s winget package once; Update Selected copies the new version in, keeping the old files in _Old versions'
     )
@@ -4205,7 +4391,7 @@ function Show-AboutWindow {
 # Help window - the same look as About, sharing the main window's styles.
 # ---------------------------------------------------------------------------
 $script:HelpTopics = @(
-    ,@('Updates', "Winget Update Manager checks for updates when it opens and lists the outdated apps. Upgrade All updates every one that isn't excluded; Upgrade Selected updates just the ones you pick (Ctrl+click or Shift+click to pick more than one). Check for Updates looks again.")
+    ,@('Updates', "Winget Update Manager checks for updates when it opens and lists the outdated apps. Upgrade All updates every one that isn't excluded; Upgrade Selected updates just the ones you pick (Ctrl+click or Shift+click to pick more than one). Check for Updates looks again.`n""Updates itself"" in the last column means winget lists an update but can't install it, usually because the app was installed just for you while winget only has an installer for everyone (Docker Desktop is a common one). Update those from inside the app itself; Upgrade All and Upgrade Selected leave them alone.")
     ,@('Finding and installing apps', "Type in the search box and press Enter to search winget's sources, then Install Selected. Installed Apps lists everything on the PC, including apps that didn't come from winget, and Uninstall Selected removes the ones you pick.")
     ,@('Keeping apps as they are', "Exclude Selected keeps the apps you pick out of Upgrade All. Exclusions are winget pins, so they also apply to winget upgrade --all and to unattended runs. Excluded Apps shows them, and lets you bring them back.")
     ,@('Moving to another PC', "Export List saves the apps on this PC to a file; Import List on the other PC installs them (winget export and winget import).")
@@ -4331,6 +4517,7 @@ $window.Add_Closing({
 })
 
 Import-AppSetting
+Import-SelfUpdateCache
 Limit-WindowToScreen
 Update-ActionButton
 

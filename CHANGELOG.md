@@ -8,6 +8,24 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.06] - 2026-12-07
+### Added
+- **"Updates itself".** Some apps are listed with an update that winget can't install, because of how
+  they were installed. The usual case is an app installed just for you (in your own user folder) when
+  winget's package only installs for everyone, as with Docker Desktop. winget answers "no applicable
+  upgrade" and Upgrade All skips it without a word, so the app stayed in the list for good. After each
+  check, any update not seen before is checked once (`winget list --details` for how the app is installed,
+  then `winget show --scope` for a matching installer). Apps winget can't update say **Updates itself** in
+  the last column, and the log explains why and to use the app's own updater. Answers are kept in
+  `updates-itself.json` beside `settings.json`.
+- Unattended `-UpgradeAll` runs add the same note to their log for apps already known to update themselves.
+- Help (Updates) and the README explain "Updates itself".
+
+### Changed
+- **Upgrade Selected** skips apps marked Updates itself, with the note, instead of running winget for nothing.
+- The upgrade summary says **NOT DONE** with a plain reason when winget answers "no installer fits this
+  install" (0x8A15002B), instead of only the exit code.
+
 ## [1.05] - 2026-11-30
 ### Added
 - **Portable apps.** A new Portable Apps section checks a folder of programs that run from a folder
