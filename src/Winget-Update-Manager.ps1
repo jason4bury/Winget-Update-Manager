@@ -536,7 +536,7 @@ function Get-SelfUpdateNote {
     } else {
         'is installed just for you (in your own user folder), but winget only has an installer that puts it in for everyone'
     }
-    return ("Note: {0} {1},`r`nso winget can't install this update ({2} offered). Upgrade All skips it and Upgrade Selected leaves it alone.`r`n" +
+    return ("Note: {0} {1}, so winget can't install this update ({2} offered). Upgrade All skips it and Upgrade Selected leaves it alone. " +
         "Update it from inside the app itself (its own update or ""check for updates"" option). It's marked ""Updates itself"" in the list.") -f $Row.Name, $how, $Row.Available
 }
 
@@ -1177,8 +1177,8 @@ function Set-DarkTitleBar($Win) {
                                 ToolTip="Save this log to a text file"/>
                     </Grid>
                     <TextBox x:Name="TxtLog" FontFamily="Consolas" FontSize="12"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                             IsReadOnly="True" TextWrapping="NoWrap" Background="#2B2341" Foreground="#EDE8FE" BorderThickness="0"/>
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                             IsReadOnly="True" TextWrapping="Wrap" Background="#2B2341" Foreground="#EDE8FE" BorderThickness="0"/>
                 </DockPanel>
             </Border>
 
@@ -4255,7 +4255,8 @@ $txtSearchQuery.Add_KeyDown({
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
         'Apps winget can''t update (such as Docker Desktop installed just for you) are marked "Updates itself", with a note saying why and what to do',
-        'Upgrade Selected leaves those apps alone instead of failing, and the summary explains a "no installer fits" result'
+        'Upgrade Selected leaves those apps alone instead of failing, and the summary explains a "no installer fits" result',
+        'The log wraps long lines, so there''s no scrolling sideways to read them'
     )
     '1.05' = @(
         'Portable Apps: checks a folder of apps that run from a folder (not installed) for newer versions in winget',

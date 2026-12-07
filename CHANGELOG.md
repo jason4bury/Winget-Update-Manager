@@ -25,6 +25,7 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 - **Upgrade Selected** skips apps marked Updates itself, with the note, instead of running winget for nothing.
 - The upgrade summary says **NOT DONE** with a plain reason when winget answers "no installer fits this
   install" (0x8A15002B), instead of only the exit code.
+- **The log wraps long lines** to fit the pane, so there's no sideways scrolling to read them.
 
 ## [1.05] - 2026-11-30
 ### Added
