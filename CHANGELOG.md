@@ -8,6 +8,11 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.07] - 2026-12-13
+
+### Changed
+- Choosing a folder now opens Windows' own Explorer-style folder window (Quick access, search, New folder and a Select Folder button) instead of the old "Browse For Folder" tree. It still opens on the folder already set, or the nearest one above it that still exists.
+
 ## [1.06] - 2026-12-07
 ### Added
 - **"Updates itself".** Some apps are listed with an update that winget can't install, because of how
