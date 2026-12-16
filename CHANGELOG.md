@@ -8,6 +8,11 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.08] - 2026-12-16
+
+### Added
+- **Closes apps that are open before updating them.** Some installers can't close their own app, such as TapMap running in the system tray, and in a quiet install they give up and put everything back. Upgrade Selected and Upgrade All now look for any app being updated that's running from its own install folder, ask once whether to close it, close it, and open it again when the updates finish. Choosing "Update anyway" leaves it running, as before.
+
 ## [1.07] - 2026-12-13
 
 ### Changed

@@ -6,7 +6,7 @@
 
 A friendly window for winget: check for updates, upgrade, install and remove apps without the command line.
 
-![Version](https://img.shields.io/badge/version-v1.07-5B7CFA)
+![Version](https://img.shields.io/badge/version-v1.08-5B7CFA)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell&logoColor=white)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
@@ -41,7 +41,7 @@ A friendly window for winget: check for updates, upgrade, install and remove app
 
 ## 📦 Installation
 
-1. Download `Winget-Update-Manager-v1.07.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
+1. Download `Winget-Update-Manager-v1.08.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
 2. Double-click **Winget Update Manager.cmd** in the unzipped folder. It makes a **Winget Update Manager** shortcut there and in the Start menu, and starts the app. From then on, use the shortcut, the Start menu or a pinned taskbar button.
 
 The app asks for administrator rights (UAC) each time it starts. Nothing is installed and no Windows settings are changed. The shortcut runs the script with PowerShell's execution policy bypassed for that run only.
@@ -122,6 +122,9 @@ winget source add -n winget -a https://cdn.winget.microsoft.com/cache -t "Micros
 
 **An app is still listed after upgrading it**
 Some packages list a different version in winget from the one the app reports to Windows (for example Internet Download Manager 6.43.18.1 in winget, 6.43.18 in Windows), so winget keeps offering the same update. The log explains this when it happens. It's harmless; **Exclude Selected** hides it until a newer version comes out.
+
+**An app that's open fails to update**
+Some installers can't close their own app while it's running, such as TapMap in the system tray, so a quiet update gives up and puts everything back. When you update an app that's open from its install folder, Winget Update Manager asks whether to close it first, then opens it again when the updates finish.
 
 **An app says "Updates itself" and never updates**
 winget lists an update but has no installer that fits how the app is installed. The usual case is an app installed just for you (in your own user folder) when winget's package only installs for everyone, as with Docker Desktop. winget answers "no applicable upgrade" and Upgrade All skips it without saying so. Winget Update Manager checks each new update once, marks these apps **Updates itself** and explains in the log. Update them from inside the app (Docker Desktop: Settings, then Software updates). The answers are kept in `updates-itself.json` beside `settings.json`.
