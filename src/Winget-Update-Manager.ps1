@@ -72,7 +72,7 @@ param(
 # The app's display name, used for the window, dialogs and the settings/log folders.
 $script:AppName    = 'Winget Update Manager'
 # Must match the newest version in CHANGELOG.md (Build.cmd checks they agree).
-$script:AppVersion = '1.08'
+$script:AppVersion = '1.09'
 # Taskbar ID, the same one the shortcut carries, so the taskbar button shows this app's icon
 # and a pinned button starts the app (see New-WingetUpdateManagerShortcut.ps1).
 $script:AppId      = 'jason4bury.Winget-Update-Manager'
@@ -497,6 +497,21 @@ function Stop-ProcessTree {
 # ---------------------------------------------------------------------------
 $script:selfUpdateCachePath = Join-Path $env:APPDATA "$($script:AppName)\updates-itself.json"
 $script:selfUpdateCache = @{}
+# Answers kept before v1.09 only looked at how the app was installed (for you or for
+# everyone), not the kind of installer, so they're checked again once.
+$script:selfUpdateCheckVersion = 2
+
+function New-SelfUpdateEntry {
+    # Reason: 'scope' (installed for you / for everyone) or 'technology' (a different
+    # kind of installer, like Microsoft Edge). Check: which version of the check gave it.
+    param([string]$Available, [string]$Scope, [bool]$UpdatesItself, [string]$Reason = '',
+          [string]$InstalledKind = '', [string]$OfferedKind = '', [int]$Check = $script:selfUpdateCheckVersion)
+    if ($UpdatesItself -and -not $Reason) { $Reason = 'scope' }
+    return [PSCustomObject]@{
+        Available = $Available; Scope = $Scope; UpdatesItself = $UpdatesItself; Reason = $Reason
+        InstalledKind = $InstalledKind; OfferedKind = $OfferedKind; Check = $Check
+    }
+}
 
 function Import-SelfUpdateCache {
     $script:selfUpdateCache = @{}
@@ -504,9 +519,10 @@ function Import-SelfUpdateCache {
         if (-not (Test-Path -LiteralPath $script:selfUpdateCachePath)) { return }
         $data = Get-Content -LiteralPath $script:selfUpdateCachePath -Raw -Encoding UTF8 | ConvertFrom-Json
         foreach ($p in $data.PSObject.Properties) {
-            $script:selfUpdateCache[$p.Name] = [PSCustomObject]@{
-                Available = [string]$p.Value.Available; Scope = [string]$p.Value.Scope; UpdatesItself = [bool]$p.Value.UpdatesItself
-            }
+            $v = $p.Value
+            $script:selfUpdateCache[$p.Name] = New-SelfUpdateEntry -Available ([string]$v.Available) -Scope ([string]$v.Scope) `
+                -UpdatesItself ([bool]$v.UpdatesItself) -Reason ([string]$v.Reason) -InstalledKind ([string]$v.InstalledKind) `
+                -OfferedKind ([string]$v.OfferedKind) -Check $(if ($v.Check) { [int]$v.Check } else { 1 })
         }
     } catch { $script:selfUpdateCache = @{} }
 }
@@ -525,12 +541,21 @@ function Get-SelfUpdateEntry {
     # The kept answer for this row, if it was checked for the version on offer now.
     param($Row)
     $e = $script:selfUpdateCache[[string]$Row.Id]
-    if ($e -and $e.Available -eq [string]$Row.Available) { return $e }
-    return $null
+    if (-not $e -or $e.Available -ne [string]$Row.Available) { return $null }
+    # An old "winget can update it" answer is checked again with the newer check; an
+    # "updates itself" answer stays true whichever check gave it.
+    if (-not $e.UpdatesItself -and $e.Check -lt $script:selfUpdateCheckVersion) { return $null }
+    return $e
 }
 
 function Get-SelfUpdateNote {
-    param($Row, [string]$Scope)
+    param($Row, [string]$Scope, $Entry = $null)
+    if ($Entry -and $Entry.Reason -eq 'technology') {
+        $kinds = if ($Entry.InstalledKind -and $Entry.OfferedKind) { " (an $($Entry.InstalledKind) install, and winget only has an $($Entry.OfferedKind))" } else { '' }
+        return ("Note: {0} was put on this PC with a different kind of installer from the one winget has for it{1}, so winget can't install this update ({2} offered). " +
+            "Upgrade All skips it and Upgrade Selected leaves it alone. Apps like this keep themselves up to date - Microsoft Edge, which comes with Windows, is the usual one. " +
+            "Close it and open it again, or use its own About or ""check for updates"" page. It's marked ""Updates itself"" in the list.") -f $Row.Name, $kinds, $Row.Available
+    }
     $how = if ($Scope -eq 'Machine') {
         'is installed for everyone on this PC, but winget only has an installer that puts it in just for you'
     } else {
@@ -609,7 +634,7 @@ if ($script:cliMode) {
     Import-SelfUpdateCache
     foreach ($r in $pending) {
         $e = Get-SelfUpdateEntry -Row $r
-        if ($e -and $e.UpdatesItself) { Write-AppLog ("`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $r -Scope $e.Scope)) }
+        if ($e -and $e.UpdatesItself) { Write-AppLog ("`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $r -Scope $e.Scope -Entry $e)) }
     }
 
     $hex = '0x{0:X8}' -f [int]$result.ExitCode
@@ -2816,7 +2841,7 @@ function Start-NextQueuedPackage {
                 $self = Get-SelfUpdateEntry -Row $item
                 if ($self -and $self.UpdatesItself) {
                     # winget would only answer "no applicable upgrade" - say why instead.
-                    Write-AppLog ("`r`n===== Skipping$counter : $($item.Name) - it updates itself =====`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $item -Scope $self.Scope))
+                    Write-AppLog ("`r`n===== Skipping$counter : $($item.Name) - it updates itself =====`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $item -Scope $self.Scope -Entry $self))
                     Add-QueueResult -Item $item -Status 'Skipped' -Note 'updates itself - use its own updater'
                     $skip = $true
                 } else {
@@ -2879,7 +2904,9 @@ function Complete-PackageQueue {
             'Cancelled' { Write-AppLog "  CANCELLED  $label`r`n" }
             'Skipped'   { Write-AppLog "  SKIPPED    $label$(if ($r.Note) { " - $($r.Note)" })`r`n" }
             default {
-                if ($r.ExitCode -eq 0) {
+                if ($r.Note) {
+                    Write-AppLog "  NOT DONE   $label - $($r.Note); use the app's own updater`r`n"
+                } elseif ($r.ExitCode -eq 0) {
                     Write-AppLog "  OK         $label`r`n"
                 } elseif ([int]$r.ExitCode -eq -1978335189) {
                     # 0x8A15002B: winget has the update but no installer that fits this install
@@ -3628,17 +3655,42 @@ foreach ($j in $jobs) {
     $n++
     Write-Output ("@@STEP`t{0}`t{1}`t{2}" -f $n, $jobs.Count, $j.Name)
     $scope = ''
+    $kind = ''
     $lines = @(& $Winget list --id $j.Id --exact --details @common 2>&1 | ForEach-Object { [string]$_ })
-    foreach ($l in $lines) { if ($l -match '^\s*Installed Scope:\s*(User|Machine)\b') { $scope = $Matches[1]; break } }
-    $fits = 'yes'
-    if ($scope) {
-        $src = if ($j.Source) { @('--source', $j.Source) } else { @() }
-        $show = @(& $Winget show --id $j.Id --exact --scope $scope.ToLowerInvariant() @src @common 2>&1 | ForEach-Object { [string]$_ })
-        if (@($show | Where-Object { $_ -match 'No applicable installer found' }).Count -gt 0) { $fits = 'no' }
+    foreach ($l in $lines) {
+        if (-not $scope -and $l -match '^\s*Installed Scope:\s*(User|Machine)\b') { $scope = $Matches[1] }
+        if (-not $kind -and $l -match '^\s*Installer Category:\s*(\w+)') { $kind = $Matches[1].ToLowerInvariant() }
     }
-    Write-Output ("@@SELF`t{0}`t{1}`t{2}" -f $j.Id, $scope, $fits)
+    $fits = 'yes'
+    $reason = ''
+    $offered = ''
+    $src = if ($j.Source) { @('--source', $j.Source) } else { @() }
+    $scopeArg = if ($scope) { @('--scope', $scope.ToLowerInvariant()) } else { @() }
+    $show = @(& $Winget show --id $j.Id --exact @scopeArg @src @common 2>&1 | ForEach-Object { [string]$_ })
+    if ($scope -and @($show | Where-Object { $_ -match 'No applicable installer found' }).Count -gt 0) {
+        $fits = 'no'; $reason = 'scope'
+    } else {
+        # winget only updates an app with the same kind of installer it was put in with
+        # (an exe-type installer for an exe install, an MSI for an MSI, and so on). Microsoft
+        # Edge is the usual one: it comes with Windows, but winget only has Microsoft's MSI.
+        $kinds = @{ exe = @('exe', 'inno', 'nullsoft', 'burn'); msi = @('msi', 'wix'); msix = @('msix', 'appx') }
+        foreach ($l in $show) { if ($l -match '^\s*Installer Type:\s*(\w+)') { $offered = $Matches[1].ToLowerInvariant(); break } }
+        $offeredKind = ''
+        foreach ($k in $kinds.Keys) { if ($kinds[$k] -contains $offered) { $offeredKind = $k } }
+        if ($kinds.ContainsKey($kind) -and $offeredKind -and $offeredKind -ne $kind) {
+            # The installer shown first isn't the only one: look for one of the right kind.
+            $found = $false
+            foreach ($t in $kinds[$kind]) {
+                $try = @(& $Winget show --id $j.Id --exact --installer-type $t @scopeArg @src @common 2>&1 | ForEach-Object { [string]$_ })
+                if (@($try | Where-Object { $_ -match '^\s*Installer Type:' }).Count -gt 0) { $found = $true; break }
+            }
+            if (-not $found) { $fits = 'no'; $reason = 'technology' }
+        }
+    }
+    Write-Output ("@@SELF`t{0}`t{1}`t{2}`t{3}`t{4}`t{5}" -f $j.Id, $scope, $fits, $reason, $kind, $offered)
     $how = switch ($scope) { 'User' { 'installed just for you' } 'Machine' { 'installed for everyone' } default { "install type not reported" } }
-    if ($fits -eq 'no') { Write-Output ("{0}: {1}, and winget has no installer for that - it updates itself" -f $j.Name, $how) }
+    if ($reason -eq 'technology') { Write-Output ("{0}: installed with an {1} installer, and winget only has an {2} one - it updates itself" -f $j.Name, $kind, $offered) }
+    elseif ($fits -eq 'no') { Write-Output ("{0}: {1}, and winget has no installer for that - it updates itself" -f $j.Name, $how) }
     else { Write-Output ("{0}: {1}, winget can update it" -f $j.Name, $how) }
 }
 '@
@@ -3662,7 +3714,7 @@ function Write-SelfUpdateNote {
     if ($self.Count -eq 0) { return }
     foreach ($r in $self) {
         $e = Get-SelfUpdateEntry -Row $r
-        Write-AppLog ("`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $r -Scope $(if ($e) { $e.Scope } else { 'User' })))
+        Write-AppLog ("`r`n{0}`r`n" -f (Get-SelfUpdateNote -Row $r -Scope $(if ($e) { $e.Scope } else { 'User' }) -Entry $e))
     }
     $others = $Rows.Count - $self.Count
     $what = if ($self.Count -eq 1) { "$($self[0].Name) updates itself" } else { "$($self.Count) apps update themselves" }
@@ -3701,9 +3753,9 @@ function Complete-SelfUpdateCheck {
         if ($p[0] -ne '@@SELF' -or $p.Count -lt 4) { continue }
         $row = @($script:lastUpdateRows | Where-Object { $_.Id -eq $p[1] }) | Select-Object -First 1
         if (-not $row) { continue }
-        $script:selfUpdateCache[$p[1]] = [PSCustomObject]@{
-            Available = [string]$row.Available; Scope = $p[2]; UpdatesItself = ($p[3] -eq 'no')
-        }
+        $script:selfUpdateCache[$p[1]] = New-SelfUpdateEntry -Available ([string]$row.Available) -Scope $p[2] `
+            -UpdatesItself ($p[3] -eq 'no') -Reason $(if ($p.Count -gt 4) { $p[4] } else { '' }) `
+            -InstalledKind $(if ($p.Count -gt 5) { $p[5] } else { '' }) -OfferedKind $(if ($p.Count -gt 6) { $p[6] } else { '' })
     }
     Export-SelfUpdateCache
     Set-SelfUpdateMark -Rows $script:lastUpdateRows
@@ -4352,12 +4404,29 @@ $timer.Add_Tick({
                 Write-AppLog "`r`n$($rows.Count) app(s) excluded from Upgrade All.`r`n"
             }
             'queue' {
-                Add-QueueResult -Item $script:currentQueueItem -Status 'Done' -ExitCode $exitCode
+                $techNote = ''
+                if ($script:queueAction -eq 'upgrade' -and @($lines | Where-Object { $_ -match 'install technology is different|install technology mismatch' }).Count -gt 0) {
+                    # winget won't swap the kind of installer an app was put in with (Microsoft
+                    # Edge is the usual one). Remember it, so next time it's marked and skipped.
+                    $qi = $script:currentQueueItem
+                    $old = $script:selfUpdateCache[[string]$qi.Id]
+                    $script:selfUpdateCache[[string]$qi.Id] = New-SelfUpdateEntry -Available ([string]$qi.Available) `
+                        -Scope $(if ($old) { $old.Scope } else { '' }) -UpdatesItself $true -Reason 'technology' `
+                        -InstalledKind $(if ($old) { $old.InstalledKind } else { '' }) -OfferedKind $(if ($old) { $old.OfferedKind } else { '' })
+                    Export-SelfUpdateCache
+                    $techNote = 'updates itself - winget has a different kind of installer for it'
+                }
+                Add-QueueResult -Item $script:currentQueueItem -Status 'Done' -ExitCode $exitCode -Note $techNote
                 Start-NextQueuedPackage
             }
             { $_ -in @('upgradeAll', 'import') } {
                 $what = if ($script:mode -eq 'import') { 'Import' } else { 'Upgrade All' }
                 Write-AppLog "`r`n$what finished.`r`n"
+                if (@($lines | Where-Object { $_ -match 'install technology mismatch' }).Count -gt 0) {
+                    Write-AppLog ("`r`nNote: winget skipped an app because it only has a different kind of installer from the one the app " +
+                        "was put on this PC with (Microsoft Edge is the usual one). Apps like this update themselves - they're marked " +
+                        """Updates itself"" in the list.`r`n")
+                }
                 Invoke-ReopenClosedApp
                 if ($chkRemoveDesktopIcons.IsChecked) { Start-DesktopWatch -Before $script:preShortcuts -RelatedNames $script:relatedNames }
                 Write-AppLog "`r`nRefreshing list...`r`n"
@@ -4608,6 +4677,9 @@ $txtSearchQuery.Add_KeyDown({
 # ---------------------------------------------------------------------------
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
+        'Apps winget won''t update because it only has a different kind of installer for them (such as Microsoft Edge, which comes with Windows) are marked "Updates itself" too, with a note saying why and what to do'
+    )
+    '1.08' = @(
         'Apps that are open (such as TapMap in the system tray) are closed before they''re updated, if you say so, and opened again afterwards - their installers can''t replace files while they run'
     )
     '1.07' = @(
@@ -4752,7 +4824,7 @@ function Show-AboutWindow {
 # Help window - the same look as About, sharing the main window's styles.
 # ---------------------------------------------------------------------------
 $script:HelpTopics = @(
-    ,@('Updates', "Winget Update Manager checks for updates when it opens and lists the outdated apps. Upgrade All updates every one that isn't excluded; Upgrade Selected updates just the ones you pick (Ctrl+click or Shift+click to pick more than one). Check for Updates looks again.`n""Updates itself"" in the last column means winget lists an update but can't install it, usually because the app was installed just for you while winget only has an installer for everyone (Docker Desktop is a common one). Update those from inside the app itself; Upgrade All and Upgrade Selected leave them alone.`nIf an app you're updating is open (TapMap in the system tray, for example), you're asked whether to close it first. Its installer can't replace files while it runs. It's opened again when the updates finish.")
+    ,@('Updates', "Winget Update Manager checks for updates when it opens and lists the outdated apps. Upgrade All updates every one that isn't excluded; Upgrade Selected updates just the ones you pick (Ctrl+click or Shift+click to pick more than one). Check for Updates looks again.`n""Updates itself"" in the last column means winget lists an update but can't install it, for one of two reasons. The app was installed just for you while winget only has an installer for everyone (Docker Desktop is a common one), or winget only has a different kind of installer from the one the app was put on with (Microsoft Edge, which comes with Windows, is the usual one). Update those from inside the app itself; Upgrade All and Upgrade Selected leave them alone.`nIf an app you're updating is open (TapMap in the system tray, for example), you're asked whether to close it first. Its installer can't replace files while it runs. It's opened again when the updates finish.")
     ,@('Finding and installing apps', "Type in the search box and press Enter to search winget's sources, then Install Selected. Installed Apps lists everything on the PC, including apps that didn't come from winget, and Uninstall Selected removes the ones you pick.")
     ,@('Keeping apps as they are', "Exclude Selected keeps the apps you pick out of Upgrade All. Exclusions are winget pins, so they also apply to winget upgrade --all and to unattended runs. Excluded Apps shows them, and lets you bring them back.")
     ,@('Moving to another PC', "Export List saves the apps on this PC to a file; Import List on the other PC installs them (winget export and winget import).")

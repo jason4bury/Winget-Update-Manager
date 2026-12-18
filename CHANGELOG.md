@@ -8,6 +8,11 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.09] - 2026-12-18
+
+### Added
+- **"Updates itself" for a different kind of installer.** winget only updates an app with the same kind of installer it was put on with. Microsoft Edge comes with Windows, but winget only has Microsoft's MSI for it, so winget says "the install technology is different" and Upgrade All skips it quietly - it stayed in the list for good. The check after each update list now also compares the kind of install (`winget list --details`) with the installers winget has (`winget show`, then `--installer-type` for each matching kind). Apps winget can't swap over are marked **Updates itself**, and the log says why and to restart the app or use its own About page. If Upgrade Selected meets one first, it's remembered for next time. Answers kept by earlier versions that said "winget can update it" are checked once more.
+
 ## [1.08] - 2026-12-16
 
 ### Added
