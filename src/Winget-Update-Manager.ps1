@@ -51,7 +51,7 @@
     Upgrades everything with no window and logs to %ProgramData%.
 
 .NOTES
-    Version:   1.10 (keep in step with CHANGELOG.md)
+    Version:   1.11 (keep in step with CHANGELOG.md)
     Author:    Jason Rhodes
     Licence:   MIT - see LICENSE
     Settings:  %APPDATA%\Winget Update Manager\settings.json
@@ -72,7 +72,7 @@ param(
 # The app's display name, used for the window, dialogs and the settings/log folders.
 $script:AppName    = 'Winget Update Manager'
 # Must match the newest version in CHANGELOG.md (Build.cmd checks they agree).
-$script:AppVersion = '1.10'
+$script:AppVersion = '1.11'
 # Taskbar ID, the same one the shortcut carries, so the taskbar button shows this app's icon
 # and a pinned button starts the app (see New-WingetUpdateManagerShortcut.ps1).
 $script:AppId      = 'jason4bury.Winget-Update-Manager'
@@ -1152,8 +1152,16 @@ function Set-DarkTitleBar($Win) {
                 <Border Style="{StaticResource CardBox}" Padding="12,10,12,4" Margin="0,0,0,10">
                     <StackPanel>
                         <TextBlock Text="FIND NEW APPS" Style="{StaticResource CardTitle}"/>
-                        <TextBox x:Name="TxtSearchQuery" Margin="0,0,0,7" Style="{StaticResource PillBox}"
-                                 ToolTip="Type a name (e.g. 'notepad++') then press Enter or click Search"/>
+                        <Grid Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtSearchQuery" Style="{StaticResource PillBox}"
+                                     ToolTip="Type a name (e.g. 'notepad++') then press Enter or click Search"/>
+                            <Button x:Name="BtnClearSearch" Grid.Column="1" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal"
+                                    Width="34" MinWidth="34" Padding="0" Margin="6,0,0,0" ToolTip="Clear search (Esc)"/>
+                        </Grid>
                         <Button x:Name="BtnSearch" Content="Search" Tag="&#xE721;" Style="{StaticResource SkyButton}" HorizontalContentAlignment="Left" Margin="0,0,0,7"/>
                         <Button x:Name="BtnInstallSelected" Content="Install Selected" Tag="&#xE896;" Style="{StaticResource MintButton}" HorizontalContentAlignment="Left" Margin="0,0,0,7"
                                 ToolTip="Install the selected search result(s). Ctrl+click or Shift+click to select several."/>
@@ -1415,6 +1423,7 @@ $btnLook              = $window.FindName('BtnLook')
 $btnHelp              = $window.FindName('BtnHelp')
 $btnExit              = $window.FindName('BtnExit')
 $txtSearchQuery       = $window.FindName('TxtSearchQuery')
+$btnClearSearch       = $window.FindName('BtnClearSearch')
 $btnSearch            = $window.FindName('BtnSearch')
 $btnInstallSelected   = $window.FindName('BtnInstallSelected')
 $btnExport            = $window.FindName('BtnExport')
@@ -1961,7 +1970,7 @@ function Update-ActionButton {
 function Set-UiBusy {
     param([bool]$Busy, [string]$Status)
     $script:busy = $Busy
-    foreach ($control in @($btnCheck, $btnUpgradeAll, $btnInstalled, $btnExcluded, $btnSearch, $txtSearchQuery,
+    foreach ($control in @($btnCheck, $btnUpgradeAll, $btnInstalled, $btnExcluded, $btnSearch, $txtSearchQuery, $btnClearSearch,
                            $btnExport, $btnImport, $btnResetSources, $btnDiagnose, $btnPortable, $btnPortableFolder, $dataGrid)) {
         $control.IsEnabled = -not $Busy
     }
@@ -3813,9 +3822,12 @@ function Show-PortableMatchDialog {
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="MQuery" Style="{DynamicResource PillBox}"/>
-                    <Button x:Name="MSearch" Grid.Column="1" Content="Search" Tag="&#xE721;" Style="{DynamicResource SkyButton}" Margin="8,0,0,0"/>
+                    <Button x:Name="MClearQuery" Grid.Column="1" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal"
+                            Width="34" MinWidth="34" Padding="0" Margin="6,0,0,0" ToolTip="Clear search"/>
+                    <Button x:Name="MSearch" Grid.Column="2" Content="Search" Tag="&#xE721;" Style="{DynamicResource SkyButton}" Margin="8,0,0,0"/>
                 </Grid>
                 <TextBlock x:Name="MHint" DockPanel.Dock="Bottom" Foreground="#8A80A0" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 <ListBox x:Name="MList" BorderThickness="0" Background="#FFFFFF" Foreground="#2B2340"
@@ -3908,6 +3920,7 @@ function Show-PortableMatchDialog {
     }
 
     $dlg.FindName('MSearch').Add_Click({ & $runSearch })
+    $dlg.FindName('MClearQuery').Add_Click({ $mQuery.Clear(); [void]$mQuery.Focus() })
     $mQuery.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { & $runSearch; $e.Handled = $true } })
     $mList.Add_MouseDoubleClick({ if ($mList.SelectedItem) { $state.Action = 'use'; $state.Pick = $mList.SelectedItem.Tag; $dlg.DialogResult = $true } })
     $dlg.FindName('MUse').Add_Click({
@@ -4669,6 +4682,11 @@ $txtSearchQuery.Add_KeyDown({
     param($source, $e)
     if ($e.Key -eq 'Return') { Start-SearchSoftware -Query $txtSearchQuery.Text }
 })
+$txtSearchQuery.Add_PreviewKeyDown({
+    param($source, $e)
+    if ($e.Key -eq 'Escape' -and $txtSearchQuery.Text) { $e.Handled = $true; $txtSearchQuery.Clear() }
+})
+$btnClearSearch.Add_Click({ $txtSearchQuery.Clear(); [void]$txtSearchQuery.Focus() })
 
 # ---------------------------------------------------------------------------
 # About window - same look as the main window. It shares the main window's
@@ -4677,6 +4695,9 @@ $txtSearchQuery.Add_KeyDown({
 # ---------------------------------------------------------------------------
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
+        'A clear button (x) beside the search box under Find New Apps (Esc does the same), and one beside the search box in Match Selected'
+    )
+    '1.10' = @(
         'About shows where your settings are kept and links to the app''s GitHub page'
     )
     '1.09' = @(
@@ -4835,14 +4856,14 @@ function Show-AboutWindow {
 # ---------------------------------------------------------------------------
 $script:HelpTopics = @(
     ,@('Updates', "Winget Update Manager checks for updates when it opens and lists the outdated apps. Upgrade All updates every one that isn't excluded; Upgrade Selected updates just the ones you pick (Ctrl+click or Shift+click to pick more than one). Check for Updates looks again.`n""Updates itself"" in the last column means winget lists an update but can't install it, for one of two reasons. The app was installed just for you while winget only has an installer for everyone (Docker Desktop is a common one), or winget only has a different kind of installer from the one the app was put on with (Microsoft Edge, which comes with Windows, is the usual one). Update those from inside the app itself; Upgrade All and Upgrade Selected leave them alone.`nIf an app you're updating is open (TapMap in the system tray, for example), you're asked whether to close it first. Its installer can't replace files while it runs. It's opened again when the updates finish.")
-    ,@('Finding and installing apps', "Type in the search box and press Enter to search winget's sources, then Install Selected. Installed Apps lists everything on the PC, including apps that didn't come from winget, and Uninstall Selected removes the ones you pick.")
+    ,@('Finding and installing apps', "Type in the search box and press Enter to search winget's sources, then Install Selected. Clear (the x beside it, or Esc) empties the search box. Installed Apps lists everything on the PC, including apps that didn't come from winget, and Uninstall Selected removes the ones you pick.")
     ,@('Keeping apps as they are', "Exclude Selected keeps the apps you pick out of Upgrade All. Exclusions are winget pins, so they also apply to winget upgrade --all and to unattended runs. Excluded Apps shows them, and lets you bring them back.")
     ,@('Moving to another PC', "Export List saves the apps on this PC to a file; Import List on the other PC installs them (winget export and winget import).")
-    ,@('Portable apps', "For programs that run from a folder instead of being installed. Choose Folder picks the folder they're in (each app in its own folder inside it), then Check Portable Apps reads each app's version from its .exe and compares it with winget. Apps are matched to winget by name: a suggested match says ""check the match"" until you confirm it, either with Match Selected (which can also mark an app as not in winget, or pick a different .exe) or when you update it.`nUpdate Selected downloads the new version with winget and copies it into the app's folder. Every file it replaces is kept in _Old versions inside your portable apps folder first, and settings files are left alone. Close the apps before updating. Apps that winget only has as an installer say ""installer only"" and are left for you to install.")
+    ,@('Portable apps', "For programs that run from a folder instead of being installed. Choose Folder picks the folder they're in (each app in its own folder inside it), then Check Portable Apps reads each app's version from its .exe and compares it with winget. Apps are matched to winget by name: a suggested match says ""check the match"" until you confirm it, either with Match Selected (which can also mark an app as not in winget, or pick a different .exe; the x beside its search box empties it) or when you update it.`nUpdate Selected downloads the new version with winget and copies it into the app's folder. Every file it replaces is kept in _Old versions inside your portable apps folder first, and settings files are left alone. Close the apps before updating. Apps that winget only has as an installer say ""installer only"" and are left for you to install.")
     ,@('Details and the log', "Select an app and the Details pane fills in by itself: publisher, licence, description, release notes and links. The log shows what winget is doing, with a progress card and a Cancel button that also stops the installer winget started. Save Log keeps a copy.")
     ,@('Options', "Include unknown versions: also list apps whose installed version winget can't read.`nSkip Microsoft Store source: leave Store apps out of checks and upgrades.`nTidy up new desktop icons: after installs and upgrades, remove new desktop icons whose names match the apps involved.")
     ,@('When winget has trouble', "Failed when searching source: try Reset Sources, then Diagnose Network, which also checks for a proxy or SSL inspection. Winget Update Manager needs administrator rights, so it asks when it starts.")
-    ,@('Look and keys', "Look switches between Light, Dark and the same as Windows; the new look is used the next time it starts.`nF1  this help     Enter in the search box  search")
+    ,@('Look and keys', "Look switches between Light, Dark and the same as Windows; the new look is used the next time it starts.`nF1  this help     Enter in the search box  search     Esc in the search box  empty it")
 )
 function Show-HelpWindow {
     [xml]$helpXaml = @'

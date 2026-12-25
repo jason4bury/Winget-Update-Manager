@@ -8,6 +8,11 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.11] - 2026-12-25
+
+### Added
+- **Clear** button (x) beside the search box under Find New Apps (Esc does the same), and one beside the search box in the Match Selected window.
+
 ## [1.10] - 2026-12-25
 
 ### Added
