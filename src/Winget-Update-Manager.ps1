@@ -51,7 +51,7 @@
     Upgrades everything with no window and logs to %ProgramData%.
 
 .NOTES
-    Version:   1.05 (keep in step with CHANGELOG.md)
+    Version:   1.10 (keep in step with CHANGELOG.md)
     Author:    Jason Rhodes
     Licence:   MIT - see LICENSE
     Settings:  %APPDATA%\Winget Update Manager\settings.json
@@ -72,7 +72,7 @@ param(
 # The app's display name, used for the window, dialogs and the settings/log folders.
 $script:AppName    = 'Winget Update Manager'
 # Must match the newest version in CHANGELOG.md (Build.cmd checks they agree).
-$script:AppVersion = '1.09'
+$script:AppVersion = '1.10'
 # Taskbar ID, the same one the shortcut carries, so the taskbar button shows this app's icon
 # and a pinned button starts the app (see New-WingetUpdateManagerShortcut.ps1).
 $script:AppId      = 'jason4bury.Winget-Update-Manager'
@@ -4677,6 +4677,9 @@ $txtSearchQuery.Add_KeyDown({
 # ---------------------------------------------------------------------------
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
+        'About shows where your settings are kept and links to the app''s GitHub page'
+    )
+    '1.09' = @(
         'Apps winget won''t update because it only has a different kind of installer for them (such as Microsoft Edge, which comes with Windows) are marked "Updates itself" too, with a note saying why and what to do'
     )
     '1.08' = @(
@@ -4770,6 +4773,8 @@ function Show-AboutWindow {
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                 <TextBlock x:Name="AboutFooter" Foreground="#5E5672" TextWrapping="Wrap"/>
+                <TextBlock x:Name="AboutData" Foreground="#5E5672" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                <TextBlock Margin="0,2,0,0" TextWrapping="Wrap"><Hyperlink x:Name="AboutRepo" Foreground="#5B6CF0"><Run x:Name="AboutRepoText"/></Hyperlink></TextBlock>
                 <TextBlock x:Name="AboutCopyright" Foreground="#8A80A0" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"/>
             </StackPanel>
             <Button x:Name="AboutClose" Grid.Column="1" Content="Close" Tag="&#xE73E;" Style="{DynamicResource MintButton}"
@@ -4791,6 +4796,11 @@ function Show-AboutWindow {
     $about.FindName('AboutName').Text     = $script:AppName
     $about.FindName('AboutVersion').Text  = "Version $script:AppVersion"
     $about.FindName('AboutCopyright').Text = "Copyright (c) 2026 Jason Rhodes - MIT licence"
+    $about.FindName('AboutData').Text = "Your settings and lists are kept on this PC in $(Join-Path $env:APPDATA $script:AppName)"
+    $repoUrl = 'https://github.com/jason4bury/Winget-Update-Manager'
+    $about.FindName('AboutRepoText').Text = $repoUrl
+    $about.FindName('AboutRepo').NavigateUri = [Uri]$repoUrl
+    $about.FindName('AboutRepo').Add_RequestNavigate({ param($s, $e) Open-Url -Url $e.Uri.AbsoluteUri; $e.Handled = $true })
 
     $wingetVersion = Get-WingetVersion
     $about.FindName('AboutFooter').Text = "winget $wingetVersion  -  running as Administrator"

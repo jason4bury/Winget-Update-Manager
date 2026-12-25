@@ -8,6 +8,14 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.10] - 2026-12-25
+
+### Added
+- **About** shows where your settings and lists are kept (%APPDATA%\Winget Update Manager) and links to the app's GitHub page.
+
+### Fixed
+- The version in the script's header notes said 1.05; it now matches the app.
+
 ## [1.09] - 2026-12-18
 
 ### Added
