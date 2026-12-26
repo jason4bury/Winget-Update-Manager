@@ -51,7 +51,7 @@
     Upgrades everything with no window and logs to %ProgramData%.
 
 .NOTES
-    Version:   1.11 (keep in step with CHANGELOG.md)
+    Version:   1.12 (keep in step with CHANGELOG.md)
     Author:    Jason Rhodes
     Licence:   MIT - see LICENSE
     Settings:  %APPDATA%\Winget Update Manager\settings.json
@@ -72,7 +72,7 @@ param(
 # The app's display name, used for the window, dialogs and the settings/log folders.
 $script:AppName    = 'Winget Update Manager'
 # Must match the newest version in CHANGELOG.md (Build.cmd checks they agree).
-$script:AppVersion = '1.11'
+$script:AppVersion = '1.12'
 # Taskbar ID, the same one the shortcut carries, so the taskbar button shows this app's icon
 # and a pinned button starts the app (see New-WingetUpdateManagerShortcut.ps1).
 $script:AppId      = 'jason4bury.Winget-Update-Manager'
@@ -177,7 +177,7 @@ if (-not $script:cliMode -and [System.Threading.Thread]::CurrentThread.GetApartm
 try {
     Add-Type -Namespace 'HomeTool' -Name 'Shell' -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);' -ErrorAction Stop
     [void][HomeTool.Shell]::SetCurrentProcessExplicitAppUserModelID($script:AppId)
-} catch { }
+} catch { }  # cosmetic: the taskbar button just shows PowerShell's icon instead
 
 # Where the script lives, and its assets\ folder: beside the script in a release folder,
 # one folder up from src\ in the repo.
@@ -220,7 +220,7 @@ if ($script:cliMode) {
         $LogPath = Join-Path $logFolder ("upgrade-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     }
     $script:cliLogPath = $LogPath
-    try { New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force -ErrorAction Stop | Out-Null } catch { }
+    try { New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force -ErrorAction Stop | Out-Null } catch { Write-AppLog "Couldn't make the log folder: $($_.Exception.Message)`r`n" }
 
     Write-AppLog ("{0} v{1} - unattended Upgrade All`r`n" -f $script:AppName, $script:AppVersion)
     Write-AppLog ("Started {0} as {1}\{2} on {3}`r`n`r`n" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $env:USERDOMAIN, $env:USERNAME, $env:COMPUTERNAME)
@@ -303,6 +303,6 @@ Limit-WindowToScreen
 Update-ActionButton
 
 # Kick off an initial check as soon as the window is shown.
-$window.Add_ContentRendered({ Start-UpdateCheck })
+$window.Add_ContentRendered({ Invoke-Safely { Start-UpdateCheck } })
 
 $window.ShowDialog() | Out-Null

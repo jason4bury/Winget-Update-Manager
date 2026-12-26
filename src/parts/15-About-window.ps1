@@ -7,6 +7,10 @@
 # ---------------------------------------------------------------------------
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
+        'If something goes wrong when you click a button, the app now says so and keeps going, instead of closing',
+        'Problems reading or saving settings now show in the log instead of passing silently'
+    )
+    '1.11' = @(
         'A clear button (x) beside the search box under Find New Apps (Esc does the same), and one beside the search box in Match Selected'
     )
     '1.10' = @(
@@ -133,7 +137,7 @@ function Show-AboutWindow {
     $repoUrl = 'https://github.com/jason4bury/Winget-Update-Manager'
     $about.FindName('AboutRepoText').Text = $repoUrl
     $about.FindName('AboutRepo').NavigateUri = [Uri]$repoUrl
-    $about.FindName('AboutRepo').Add_RequestNavigate({ param($s, $e) Open-Url -Url $e.Uri.AbsoluteUri; $e.Handled = $true })
+    $about.FindName('AboutRepo').Add_RequestNavigate({ param($s, $e) Invoke-Safely { Open-Url -Url $e.Uri.AbsoluteUri; $e.Handled = $true } })
 
     $wingetVersion = Get-WingetVersion
     $about.FindName('AboutFooter').Text = "winget $wingetVersion  -  running as Administrator"
@@ -159,7 +163,7 @@ function Show-AboutWindow {
         $first = $false
     }
 
-    $about.FindName('AboutClose').Add_Click({ $about.Close() }.GetNewClosure())
+    $about.FindName('AboutClose').Add_Click({ Invoke-Safely { $about.Close() } }.GetNewClosure())
     [void]$about.ShowDialog()
 }
 

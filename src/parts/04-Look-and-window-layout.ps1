@@ -20,11 +20,11 @@ try {
         $t = (Get-Content -LiteralPath (Join-Path $env:APPDATA "$($script:AppName)\settings.json") -Raw -Encoding UTF8 | ConvertFrom-Json).Theme
         if ($t -in 'Light', 'Dark', 'System') { $script:ThemeMode = [string]$t }
     }
-} catch { }
+} catch { }  # no log pane yet; Import-AppSetting reads the same file later and logs a problem
 function Test-DarkLook([string]$Mode) {
     if ($Mode -eq 'Dark') { return $true }
     if ($Mode -eq 'System') {
-        try { return ([int](Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop).AppsUseLightTheme -eq 0) } catch { return $false }
+        try { return ([int](Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop).AppsUseLightTheme -eq 0) } catch { return $false }  # no such setting: Windows is in its light look
     }
     return $false
 }
@@ -47,7 +47,7 @@ function Set-DarkTitleBar($Win) {
         $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($Win)).Handle
         $v = 1
         if ($hwnd -ne [IntPtr]::Zero) { [void][WingetUpdateManager.Dwm]::DwmSetWindowAttribute($hwnd, 20, [ref]$v, 4) }
-    } catch { }
+    } catch { }  # cosmetic: older Windows keeps a light title bar
 }
 
 # ---------------------------------------------------------------------------

@@ -67,7 +67,7 @@ function Show-HelpWindow {
         $card.Child = $stack
         [void]$body.Children.Add($card)
     }
-    $help.FindName('HelpClose').Add_Click({ $help.Close() })
+    $help.FindName('HelpClose').Add_Click({ Invoke-Safely { $help.Close() } })
     [void]$help.ShowDialog()
 }
 
@@ -83,11 +83,11 @@ function Update-LookButton {
     $btnLook.Content = switch ($script:ThemeMode) { 'Dark' { 'Dark' } 'System' { 'Auto' } default { 'Light' } }
 }
 Update-LookButton
-$btnLook.Add_Click({ Switch-Look })
-$btnHelp.Add_Click({ Show-HelpWindow })
-$window.Add_PreviewKeyDown({ param($s, $e) if ($e.Key -eq 'F1') { Show-HelpWindow; $e.Handled = $true } })
+$btnLook.Add_Click({ Invoke-Safely { Switch-Look } })
+$btnHelp.Add_Click({ Invoke-Safely { Show-HelpWindow } })
+$window.Add_PreviewKeyDown({ param($s, $e) Invoke-Safely { if ($e.Key -eq 'F1') { Show-HelpWindow; $e.Handled = $true } } })
 
-$btnAbout.Add_Click({
+$btnAbout.Add_Click({ Invoke-Safely {
     try {
         Show-AboutWindow
     } catch {
@@ -100,13 +100,12 @@ $btnAbout.Add_Click({
             "(The styled About window couldn't open: $($_.Exception.Message))",
             "About $($script:AppName)", 'OK', 'Information') | Out-Null
     }
-})
+} })
 
 # Exit button and the window's own close (X) button go through the same check.
-$btnExit.Add_Click({ $window.Close() })
+$btnExit.Add_Click({ Invoke-Safely { $window.Close() } })
 
-$window.Add_Closing({
-    param($source, $e)
+$window.Add_Closing({ param($source, $e) Invoke-Safely {
     if ($script:proc -and -not $script:proc.HasExited) {
         $pending = $script:queue.Count
         $extra   = if ($pending -gt 0) { " The $pending app(s) still waiting in the queue won't be done either." } else { '' }
@@ -127,5 +126,5 @@ $window.Add_Closing({
     Stop-DetailLookup
     $leftovers = @($script:tempOut, $script:tempErr, $script:diagTemp, $script:portableTemp, $script:portableJobFile) | Where-Object { $_ }
     if ($leftovers) { Remove-Item -LiteralPath $leftovers -ErrorAction SilentlyContinue }
-})
+} })
 

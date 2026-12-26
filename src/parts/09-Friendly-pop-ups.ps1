@@ -152,7 +152,7 @@ function Show-FriendlyDialog {
             [void]$target.Focus()
         })
 
-        if ($look.Sound) { try { [System.Media.SystemSounds]::($look.Sound).Play() } catch { } }
+        if ($look.Sound) { try { [System.Media.SystemSounds]::($look.Sound).Play() } catch { } }  # cosmetic: no sound
         return ($dlg.ShowDialog() -eq $true)
     } catch {
         # Never lose the question: fall back to the plain Windows box.
@@ -167,6 +167,21 @@ function Show-FriendlyDialog {
         }
         [void][System.Windows.MessageBox]::Show($text, $Title, 'OK', $icon)
         return $true
+    }
+}
+
+# Every event handler runs through this guard. If something goes wrong in one, the log pane says
+# what and where, a plain message says so, and the app keeps going instead of closing.
+function Invoke-Safely([scriptblock]$Action) {
+    try { & $Action }
+    catch {
+        $problem = $_
+        try { Write-AppLog "`r`nError: $($problem.Exception.Message) $($problem.InvocationInfo.PositionMessage)`r`n" } catch { }  # the log pane itself may be what failed
+        # One message at a time: a timer that keeps failing while the message is open only logs.
+        if ($script:showingSafelyError) { return }
+        $script:showingSafelyError = $true
+        try { [void](Show-FriendlyDialog -Kind Error -Title 'Something went wrong' -YesText 'OK' -Message "Something went wrong:`r`n`r`n$($problem.Exception.Message)") }
+        finally { $script:showingSafelyError = $false }
     }
 }
 

@@ -36,7 +36,10 @@ function Import-SelfUpdateCache {
                 -UpdatesItself ([bool]$v.UpdatesItself) -Reason ([string]$v.Reason) -InstalledKind ([string]$v.InstalledKind) `
                 -OfferedKind ([string]$v.OfferedKind) -Check $(if ($v.Check) { [int]$v.Check } else { 1 })
         }
-    } catch { $script:selfUpdateCache = @{} }
+    } catch {
+        Write-AppLog "Couldn't read the 'Updates itself' list: $($_.Exception.Message)`r`n"
+        $script:selfUpdateCache = @{}
+    }
 }
 
 function Export-SelfUpdateCache {
@@ -46,7 +49,7 @@ function Export-SelfUpdateCache {
         $out = [ordered]@{}
         foreach ($k in ($script:selfUpdateCache.Keys | Sort-Object)) { $out[$k] = $script:selfUpdateCache[$k] }
         ([PSCustomObject]$out | ConvertTo-Json -Depth 3) | Set-Content -LiteralPath $script:selfUpdateCachePath -Encoding UTF8
-    } catch { }
+    } catch { Write-AppLog "Couldn't save the 'Updates itself' list: $($_.Exception.Message)`r`n" }
 }
 
 function Get-SelfUpdateEntry {

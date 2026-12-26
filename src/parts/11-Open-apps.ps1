@@ -75,7 +75,10 @@ function Get-RunningPackageApp {
                 [PSCustomObject]@{ ProcessId = $_.ProcessId; ParentProcessId = $_.ParentProcessId; ExecutablePath = $exe; CommandLine = $cmd }
             }
         })
-    } catch { return $found }
+    } catch {
+        Write-AppLog "Couldn't check which apps are open: $($_.Exception.Message)`r`n"
+        return $found
+    }
     foreach ($item in $Items) {
         $folder = Get-PackageInstallFolder -Name ([string]$item.Name)
         if (-not $folder) { continue }
@@ -122,13 +125,13 @@ function Close-RunningPackageApp {
             try {
                 $gp = Get-Process -Id $id -ErrorAction Stop
                 if ($gp.MainWindowHandle -ne [IntPtr]::Zero) { [void]$gp.CloseMainWindow() }
-            } catch { }
+            } catch { }  # it may have closed already; the next step makes sure
         }
         $deadline = (Get-Date).AddSeconds(5)
         while ((Get-Date) -lt $deadline -and @($ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -gt 0) {
             Start-Sleep -Milliseconds 250
         }
-        foreach ($id in $ids) { try { Stop-Process -Id $id -Force -ErrorAction Stop } catch { } }
+        foreach ($id in $ids) { try { Stop-Process -Id $id -Force -ErrorAction Stop } catch { } }  # best effort: it may have closed already
         Start-Sleep -Milliseconds 300
         $left = @($ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count
         if ($left -eq 0) { Write-AppLog "Closed $(Get-ShortAppName $r.Item.Name) so it can be updated. It'll be opened again afterwards.`r`n" }

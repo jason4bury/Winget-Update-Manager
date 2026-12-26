@@ -8,6 +8,13 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.12] - 2026-12-26
+
+### Changed
+- If something goes wrong when you click a button, type in a box or while the app is working in the background, it now says so in a message and writes what happened to the log, then keeps going, instead of closing.
+- Problems that used to pass silently now get a line in the log: reading or saving your settings and the "Updates itself" list, opening a web link, checking which apps are open before an update, and running winget for a quick answer.
+- Behind the scenes, the script is split into 16 smaller files in `src\parts` (the release has them in a `parts` folder beside the script). The app works just as before.
+
 ## [1.11] - 2026-12-25
 
 ### Added

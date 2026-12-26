@@ -103,7 +103,7 @@ function Get-PortableExeInfo {
     # a version in the exe's file name (rufus-4.6.exe) or its folder's name.
     param([System.IO.FileInfo]$Exe, [string]$FolderName)
     $vi = $null
-    try { $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe.FullName) } catch { }
+    try { $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe.FullName) } catch { }  # no version info: the names are tried next
     $version = ''
     if ($vi) {
         $version = Get-VersionText $vi.ProductVersion -AllowPlain
@@ -147,7 +147,7 @@ function Get-PortableExeInfo {
             if (-not $v) { $v = Get-VersionText $package -AllowPlain }
             if ($v) { $version = $v }
             if ($appName) { $productName = ($appName -replace '(?i)\s*,?\s*Portable(\s+Edition)?', '').Trim() }
-        } catch { }
+        } catch { }  # optional file: the exe's own version is used instead
     }
     return [PSCustomObject]@{
         Version     = $version
@@ -390,7 +390,7 @@ function Start-PortableScript {
 # how it's packaged; otherwise a name search finds candidates for the app to pick from.
 $script:PortableCheckScript = @'
 param([string]$JobFile, [string]$Winget)
-try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }  # best effort: runs hidden, with no console of its own
 #HELPERS#
 $jobs = @(Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
 $common = @('--source', 'winget', '--accept-source-agreements', '--disable-interactivity')
@@ -514,7 +514,7 @@ function Complete-PortableCheck {
 # scope ("winget show --scope" says "No applicable installer found" when it hasn't).
 $script:SelfUpdateCheckScript = @'
 param([string]$JobFile, [string]$Winget)
-try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }  # best effort: runs hidden, with no console of its own
 $jobs = @(Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
 $common = @('--accept-source-agreements', '--disable-interactivity')
 $n = 0
@@ -777,16 +777,16 @@ function Show-PortableMatchDialog {
         if ($Row.Query) { $mQuery.Text = $Row.Query }
     }
 
-    $dlg.FindName('MSearch').Add_Click({ & $runSearch })
-    $dlg.FindName('MClearQuery').Add_Click({ $mQuery.Clear(); [void]$mQuery.Focus() })
-    $mQuery.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { & $runSearch; $e.Handled = $true } })
-    $mList.Add_MouseDoubleClick({ if ($mList.SelectedItem) { $state.Action = 'use'; $state.Pick = $mList.SelectedItem.Tag; $dlg.DialogResult = $true } })
-    $dlg.FindName('MUse').Add_Click({
+    $dlg.FindName('MSearch').Add_Click({ Invoke-Safely { & $runSearch } })
+    $dlg.FindName('MClearQuery').Add_Click({ Invoke-Safely { $mQuery.Clear(); [void]$mQuery.Focus() } })
+    $mQuery.Add_KeyDown({ param($s, $e) Invoke-Safely { if ($e.Key -eq 'Return') { & $runSearch; $e.Handled = $true } } })
+    $mList.Add_MouseDoubleClick({ Invoke-Safely { if ($mList.SelectedItem) { $state.Action = 'use'; $state.Pick = $mList.SelectedItem.Tag; $dlg.DialogResult = $true } } })
+    $dlg.FindName('MUse').Add_Click({ Invoke-Safely {
         if (-not $mList.SelectedItem) { $mHint.Text = 'Search for the app, then pick it in the list first.'; return }
         $state.Action = 'use'; $state.Pick = $mList.SelectedItem.Tag; $dlg.DialogResult = $true
-    })
-    $dlg.FindName('MNone').Add_Click({ $state.Action = 'none'; $dlg.DialogResult = $true })
-    $dlg.FindName('MExe').Add_Click({
+    } })
+    $dlg.FindName('MNone').Add_Click({ Invoke-Safely { $state.Action = 'none'; $dlg.DialogResult = $true } })
+    $dlg.FindName('MExe').Add_Click({ Invoke-Safely {
         $pick = New-Object Microsoft.Win32.OpenFileDialog
         $pick.Title = "Which program is $($Row.Name)?"
         $pick.Filter = 'Programs (*.exe)|*.exe'
@@ -799,8 +799,8 @@ function Show-PortableMatchDialog {
         $state.ExePath = $pick.FileName
         $state.Exe = $pick.FileName.Substring($Row.FolderPath.Length).TrimStart('\')
         & $showInfo
-    })
-    $dlg.Add_ContentRendered({ if ($mList.Items.Count -eq 0) { & $runSearch } })
+    } })
+    $dlg.Add_ContentRendered({ Invoke-Safely { if ($mList.Items.Count -eq 0) { & $runSearch } } })
 
     $null = $dlg.ShowDialog()
     $exeChanged = $state.Exe -and $state.Exe -ne $Row.ExeName
@@ -836,7 +836,7 @@ function Show-PortableMatchDialog {
 # Packages that only come as an installer are left for you to install.
 $script:PortableUpdateScript = @'
 param([string]$JobFile, [string]$Winget)
-try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }  # best effort: runs hidden, with no console of its own
 $jobs = @(Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -996,13 +996,13 @@ function Start-PortableUpdate {
     try {
         foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
             $path = $null
-            try { $path = $p.Path } catch { }
+            try { $path = $p.Path } catch { }  # many system processes can't be read; they're skipped
             if (-not $path) { continue }
             foreach ($r in $ready) {
                 if ($path.StartsWith($r.FolderPath + '\', [StringComparison]::OrdinalIgnoreCase)) { $running += "$($r.Name) ($($p.ProcessName))" }
             }
         }
-    } catch { }
+    } catch { Write-AppLog "Couldn't check which portable apps are open: $($_.Exception.Message)`r`n" }
     if ($running.Count -gt 0) {
         [void](Show-FriendlyDialog -Kind Warning -Title 'Close these first' -YesText 'OK' `
             -Message 'These are running, so their files can''t be replaced. Close them, then click Update Selected again.' `

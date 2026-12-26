@@ -92,7 +92,10 @@ function Import-AppSetting {
     try {
         if (-not (Test-Path -LiteralPath $script:settingsPath)) { return }
         $s = Get-Content -LiteralPath $script:settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    } catch { return }
+    } catch {
+        Write-AppLog "Couldn't read the settings: $($_.Exception.Message)`r`n"
+        return
+    }
     if (-not $s) { return }
 
     if ($null -ne $s.IncludeUnknown)     { $chkIncludeUnknown.IsChecked     = [bool]$s.IncludeUnknown }
@@ -123,7 +126,7 @@ function Import-AppSetting {
             $window.Top  = [double]$s.Top
         }
         if ($s.Maximized) { $window.WindowState = 'Maximized' }
-    } catch { }
+    } catch { Write-AppLog "Couldn't use some of the saved settings: $($_.Exception.Message)`r`n" }
 }
 
 function Limit-WindowToScreen {
@@ -145,7 +148,7 @@ function Limit-WindowToScreen {
             $window.Width = [math]::Max($window.MinWidth, $workArea.Width)
             if ($window.WindowStartupLocation -eq 'Manual') { $window.Left = $workArea.Left }
         }
-    } catch { }
+    } catch { }  # cosmetic: the window keeps its saved size
 }
 
 function Export-AppSetting {
@@ -171,6 +174,6 @@ function Export-AppSetting {
         $folder = Split-Path -Parent $script:settingsPath
         if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
         ($s | ConvertTo-Json) | Set-Content -LiteralPath $script:settingsPath -Encoding UTF8
-    } catch { }
+    } catch { Write-AppLog "Couldn't save the settings: $($_.Exception.Message)`r`n" }
 }
 

@@ -84,8 +84,8 @@ function Stop-DetailLookup {
     # Drops any lookup still running (e.g. the selection moved on before it finished).
     $detailsPollTimer.Stop()
     if ($script:detailsProc) {
-        try { if (-not $script:detailsProc.HasExited) { Stop-ProcessTree -Process $script:detailsProc } } catch { }
-        try { $script:detailsProc.Dispose() } catch { }
+        try { if (-not $script:detailsProc.HasExited) { Stop-ProcessTree -Process $script:detailsProc } } catch { }  # best effort: it may have ended
+        try { $script:detailsProc.Dispose() } catch { }  # best effort: disposing
     }
     if ($script:detailsOut -or $script:detailsErr) {
         Remove-Item -LiteralPath $script:detailsOut, $script:detailsErr -ErrorAction SilentlyContinue
@@ -94,9 +94,9 @@ function Stop-DetailLookup {
     $script:detailsKey  = $null; $script:detailsLookupItem = $null
 }
 
-$detailsDelayTimer.Add_Tick({ Show-PackageDetail })
+$detailsDelayTimer.Add_Tick({ Invoke-Safely { Show-PackageDetail } })
 
-$detailsPollTimer.Add_Tick({
+$detailsPollTimer.Add_Tick({ Invoke-Safely {
     $p = $script:detailsProc
     if (-not $p) { $detailsPollTimer.Stop(); return }
     if (-not $p.HasExited) {
@@ -114,7 +114,7 @@ $detailsPollTimer.Add_Tick({
     $detailsPollTimer.Stop()
     $output = [string](Read-OutputFile -Path $script:detailsOut)
     $code   = $null
-    try { $code = $p.ExitCode } catch { }
+    try { $code = $p.ExitCode } catch { }  # no exit code counts as a failed lookup below
     $key    = $script:detailsKey
     $item   = $script:detailsLookupItem
     Stop-DetailLookup
@@ -127,7 +127,7 @@ $detailsPollTimer.Add_Tick({
         # After a failed lookup, let a double-click on the same app try again.
         if (-not $ok) { $script:detailsItem = $null }
     }
-})
+} })
 
 function New-DetailsText {
     # A wrapped TextBlock for the Details pane.
@@ -300,6 +300,6 @@ function Open-Url {
     if (-not $Url -or $Url -notmatch '^https?://') { return }
     # Launched via explorer.exe so the browser opens un-elevated as the normal user,
     # rather than inheriting this app's administrator rights.
-    try { Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$Url`"" } catch { }
+    try { Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$Url`"" } catch { Write-AppLog "Couldn't open $($Url): $($_.Exception.Message)`r`n" }
 }
 

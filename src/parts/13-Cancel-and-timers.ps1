@@ -58,7 +58,7 @@ function Complete-Cancel {
 # ---------------------------------------------------------------------------
 # Timers
 # ---------------------------------------------------------------------------
-$desktopWatchTimer.Add_Tick({
+$desktopWatchTimer.Add_Tick({ Invoke-Safely {
     if ($script:desktopWatchBefore) {
         Remove-NewDesktopShortcut -Before $script:desktopWatchBefore -RelatedNames $script:desktopWatchRelatedNames
     }
@@ -66,9 +66,9 @@ $desktopWatchTimer.Add_Tick({
     if ($script:desktopWatchTicksLeft -le 0) {
         $desktopWatchTimer.Stop()
     }
-})
+} })
 
-$timer.Add_Tick({
+$timer.Add_Tick({ Invoke-Safely {
     if ($pnlBusy.Visibility -eq 'Visible' -and $script:busyStart) {
         $elapsed = (Get-Date) - $script:busyStart
         $txtBusyTime.Text = if ($elapsed.TotalMinutes -ge 1) {
@@ -156,7 +156,7 @@ $timer.Add_Tick({
         $lines = @()
         if ($finalContent) { $lines = $finalContent -split "`r?`n" }
         $exitCode = $null
-        try { $exitCode = $script:proc.ExitCode } catch { }
+        try { $exitCode = $script:proc.ExitCode } catch { }  # no exit code: the output alone decides below
         $listFailed = $script:mode -in @('check', 'search', 'installed', 'pins') -and
                       (Test-WingetListFailed -Lines $lines -ExitCode $exitCode)
         $failedStatus = "winget couldn't get the list - see the log for why."
@@ -267,5 +267,5 @@ $timer.Add_Tick({
             }
         }
     }
-})
+} })
 

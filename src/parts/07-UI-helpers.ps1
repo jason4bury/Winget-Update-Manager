@@ -314,14 +314,14 @@ try {
 }
 Write-Output ""
 Write-Output "Configured sources:"
-try { winget source list --disable-interactivity 2>&1 | ForEach-Object { "  $_" } } catch { }
+try { winget source list --disable-interactivity 2>&1 | ForEach-Object { "  $_" } } catch { }  # the winget check above already reports a winget that won't run
 
 Write-Output ""
 Write-Output "=== Proxy settings ==="
 $winhttp = (netsh winhttp show proxy) -join ' '
 $winhttpDirect = $winhttp -match 'Direct access'
 $inet = $null
-try { $inet = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop } catch { }
+try { $inet = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop } catch { }  # no browser proxy settings: reported as "no proxy" below
 $inetProxy = ($inet -and $inet.ProxyEnable -eq 1 -and $inet.ProxyServer)
 $inetPac   = ($inet -and $inet.AutoConfigURL)
 
@@ -342,7 +342,7 @@ $checks = @(
     @{ Name = 'Microsoft Store source (storeedgefd.dsx.mp.microsoft.com)'; Host = 'storeedgefd.dsx.mp.microsoft.com'; Url = 'https://storeedgefd.dsx.mp.microsoft.com/v9.0'; ExpectFile = $false }
 )
 
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }  # best effort: newer .NET already has TLS 1.2 on
 
 foreach ($c in $checks) {
     Write-Output ""
@@ -350,7 +350,7 @@ foreach ($c in $checks) {
 
     # DNS
     $ips = @()
-    try { $ips = @([Net.Dns]::GetHostAddresses($c.Host) | ForEach-Object { $_.IPAddressToString }) } catch { }
+    try { $ips = @([Net.Dns]::GetHostAddresses($c.Host) | ForEach-Object { $_.IPAddressToString }) } catch { }  # reported just below as a DNS problem
     if ($ips.Count -eq 0) {
         Write-Check 'PROBLEM' "DNS: $($c.Host) could not be resolved"
         $problems.Add("$($c.Host) does not resolve (DNS)")
@@ -364,7 +364,7 @@ foreach ($c in $checks) {
         $client = New-Object Net.Sockets.TcpClient
         $tcpOk = $client.ConnectAsync($c.Host, 443).Wait(8000) -and $client.Connected
         $client.Close()
-    } catch { }
+    } catch { }  # reported just below as a connection problem
     if (-not $tcpOk) {
         Write-Check 'PROBLEM' 'TCP 443: no connection (firewall block or no internet)'
         $problems.Add("$($c.Host) port 443 blocked")
@@ -406,7 +406,7 @@ foreach ($c in $checks) {
         }
     } catch {
         $code = $null
-        try { $code = [int]$_.Exception.Response.StatusCode } catch { }
+        try { $code = [int]$_.Exception.Response.StatusCode } catch { }  # no answer from the server: reported below
         if ($code -eq 407) {
             Write-Check 'PROBLEM' 'HTTPS: 407 - the proxy wants a login, which winget cannot provide'
             $problems.Add("proxy authentication required for $($c.Host)")

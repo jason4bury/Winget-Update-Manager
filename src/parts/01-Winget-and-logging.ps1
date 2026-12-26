@@ -31,7 +31,7 @@ function Write-AppLog {
     param([string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return }
     if ($script:cliMode) {
-        try { Add-Content -LiteralPath $script:cliLogPath -Value $Text -NoNewline -Encoding UTF8 } catch { }
+        try { Add-Content -LiteralPath $script:cliLogPath -Value $Text -NoNewline -Encoding UTF8 } catch { }  # this is the log: nowhere else to report it (the console still gets the text)
         # [Console]::Out rather than Write-Host, so -Silent runs stay quiet in any host.
         if ($script:showConsole) { [Console]::Out.Write($Text) }
         return
@@ -271,6 +271,7 @@ function Invoke-HiddenCapture {
         [void]$p.WaitForExit($TimeoutMs)
         return [string](Read-OutputFile -Path $out)
     } catch {
+        Write-AppLog "Couldn't run $(Split-Path -Leaf $FilePath) $($Arguments): $($_.Exception.Message)`r`n"
         return ''
     } finally {
         Remove-Item -LiteralPath $out, $err -ErrorAction SilentlyContinue
@@ -300,6 +301,6 @@ function Stop-ProcessTree {
             $kill.CreateNoWindow  = $true
             [void]([System.Diagnostics.Process]::Start($kill)).WaitForExit(10000)
         }
-    } catch { }
+    } catch { }  # best effort: the process may already have ended
 }
 
