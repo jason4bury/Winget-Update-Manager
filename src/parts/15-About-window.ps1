@@ -7,6 +7,9 @@
 # ---------------------------------------------------------------------------
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
+        'Demo mode now has made-up portable apps too, so the Portable Apps button shows a filled list (with every kind of status) instead of saying it isn''t part of the demo'
+    )
+    '1.13' = @(
         'A demo mode for tests and pictures (-Demo): made-up updates, no admin prompt, and winget is never run, so nothing is installed or upgraded'
     )
     '1.12' = @(

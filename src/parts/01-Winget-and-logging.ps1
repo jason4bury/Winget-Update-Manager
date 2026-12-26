@@ -338,6 +338,15 @@ $script:DemoPackages = @(
     [PSCustomObject]@{ Name = 'Example Video Player'; Id = 'Example.VideoPlayer';   Version = '3.0.21';   Available = '';        Publisher = 'Example Video';  Licence = 'GPL-2.0';  About = 'A made-up video player, already up to date.' }
 )
 
+# The winget packages of the demo's made-up portable apps (the Portable tab). They only answer
+# "winget show" and "winget search", so they never turn up in the Updates or Installed lists.
+$script:DemoPortablePackages = @(
+    [PSCustomObject]@{ Name = 'Pixel Painter';        Id = 'DemoSoft.PixelPainter'; Version = '2.5.1';    Available = '';        Publisher = 'DemoSoft';       Licence = 'MIT';      InstallerType = 'portable (zip)'; About = 'A made-up paint program that runs from its own folder.' }
+    [PSCustomObject]@{ Name = 'Sample Screen Ruler';  Id = 'Sample.ScreenRuler';    Version = '1.8.2';    Available = '';        Publisher = 'Sample Labs';    Licence = 'Freeware'; InstallerType = 'portable';       About = 'A made-up ruler for measuring things on the screen.' }
+    [PSCustomObject]@{ Name = 'Contoso Disk Viewer';  Id = 'Contoso.DiskViewer';    Version = '6.0.0';    Available = '';        Publisher = 'Contoso Ltd';    Licence = 'Freeware'; InstallerType = 'inno';           About = 'A made-up tool that shows what fills your drives. Its newest version only comes as an installer.' }
+    [PSCustomObject]@{ Name = 'Fabrikam Clipboard';   Id = 'Fabrikam.Clipboard';    Version = '3.2.0';    Available = '';        Publisher = 'Fabrikam Inc';   Licence = 'MIT';      InstallerType = 'portable';       About = 'A made-up clipboard history tool, already up to date.' }
+)
+
 function Format-DemoTable {
     # A column-aligned table laid out the way winget prints one.
     param([string[]]$Columns, [object[]]$Rows, [string]$Footer)
@@ -360,14 +369,14 @@ function Get-DemoWingetOutput {
         '^--version'   { return 'v1.12.000 (demo)' }
         '^show\b' {
             $id = if ($a -match '--id\s+"?([^"\s]+)') { $Matches[1] } else { '' }
-            $p = $script:DemoPackages | Where-Object { $_.Id -eq $id } | Select-Object -First 1
+            $p = @($script:DemoPackages) + @($script:DemoPortablePackages) | Where-Object { $_.Id -eq $id } | Select-Object -First 1
             if (-not $p) { return 'No package found matching input criteria.' }
             $ver = if ($p.Available) { $p.Available } else { $p.Version }
             $slug = $p.Id.ToLower().Replace('.', '-')
             return (@("Found $($p.Name) [$($p.Id)]", "Version: $ver", "Publisher: $($p.Publisher)", "Author: $($p.Publisher)",
                       "Homepage: https://example.com/$slug", "License: $($p.Licence)", "Copyright: Copyright (c) 2026 $($p.Publisher) (made up)",
                       'Description:', "  $($p.About)", "Release Notes Url: https://example.com/$slug/release-notes", 'Tags:', '  demo', '  example',
-                      'Installer:', '  Installer Type: exe') -join "`r`n")
+                      'Installer:', "  Installer Type: $(if ($p.PSObject.Properties['InstallerType']) { $p.InstallerType } else { 'exe' })") -join "`r`n")
         }
         '^upgrade\s+--id|^upgrade\s+--all|^install\b|^uninstall\b|^pin\s+(add|remove)|^import\b|^export\b|^source\b' {
             return $note + 'Demo: nothing to do.'
@@ -383,7 +392,7 @@ function Get-DemoWingetOutput {
         '^pin\s+list' { return $note + 'There are no pins configured.' }
         '^search\b' {
             $q = if ($a -match '^search\s+"([^"]*)"') { $Matches[1] } else { '' }
-            $rows = @(& $withSource @($script:DemoPackages | Where-Object { $_.Name -like "*$q*" -or $_.Id -like "*$q*" }) | Select-Object Name, Id, @{ n = 'Version'; e = { if ($_.Available) { $_.Available } else { $_.Version } } }, Source)
+            $rows = @(& $withSource @(@($script:DemoPackages) + @($script:DemoPortablePackages) | Where-Object { $_.Name -like "*$q*" -or $_.Id -like "*$q*" }) | Select-Object Name, Id, @{ n = 'Version'; e = { if ($_.Available) { $_.Available } else { $_.Version } } }, Source)
             if (-not $rows.Count) { return $note + 'No package found matching input criteria.' }
             return $note + (Format-DemoTable -Columns 'Name', 'Id', 'Version', 'Source' -Rows $rows)
         }

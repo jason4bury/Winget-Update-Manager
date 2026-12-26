@@ -444,12 +444,55 @@ foreach ($j in $jobs) {
 }
 '@
 
-function Start-PortableCheck {
-    if ($script:Demo) {
-        [void](Show-FriendlyDialog -Kind Info -Title 'Not in demo mode' -YesText 'OK' `
-            -Message "Portable apps aren't part of the demo: it would look through a real folder and copy files into it.")
-        return
+# Demo mode: made-up portable apps in a made-up folder. No folder is read, and the check's
+# results are made up too (the same lines the background check writes), so every status shows.
+$script:DemoPortableFolder = 'X:\Portable Apps'
+$script:DemoPortableApps = @(
+    [PSCustomObject]@{ Folder = 'Contoso Disk Viewer'; Exe = 'DiskViewer.exe';   Version = '5.1.0';   Product = 'Contoso Disk Viewer'; Company = 'Contoso Ltd';  Id = 'Contoso.DiskViewer'; Confirmed = $true }
+    [PSCustomObject]@{ Folder = 'Fabrikam Clipboard';  Exe = 'Clipboard.exe';    Version = '3.2.0.0'; Product = 'Fabrikam Clipboard';  Company = 'Fabrikam Inc'; Id = 'Fabrikam.Clipboard'; Confirmed = $true }
+    [PSCustomObject]@{ Folder = 'Northwind Timer';     Exe = 'Timer.exe';        Version = '0.9.4';   Product = 'Northwind Timer';     Company = 'Northwind Software' }
+    [PSCustomObject]@{ Folder = 'Old Example Tool';    Exe = 'OldTool.exe';      Version = '1.0';     Product = 'Old Example Tool';    Company = 'Example Labs'; NotInWinget = $true }
+    [PSCustomObject]@{ Folder = 'Pixel Painter';       Exe = 'PixelPainter.exe'; Version = '2.4.0';   Product = 'Pixel Painter';       Company = 'DemoSoft';     Id = 'DemoSoft.PixelPainter'; Confirmed = $true }
+    [PSCustomObject]@{ Folder = 'Sample Screen Ruler'; Exe = 'ScreenRuler.exe';  Version = '1.8.2';   Product = 'Screen Ruler';        Company = 'Sample Labs';  Id = 'Sample.ScreenRuler' }
+    [PSCustomObject]@{ Folder = 'Spare Folder' }
+)
+
+function Start-DemoPortableCheck {
+    $script:PortableFolder = $script:DemoPortableFolder
+    Update-PortableFolderTip
+    $txtLog.Clear()
+    Write-AppLog "> Looking through $($script:PortableFolder) (demo: made-up apps, no folder is read)`r`n"
+    $rows = @()
+    foreach ($a in $script:DemoPortableApps) {
+        $path = "$($script:PortableFolder)\$($a.Folder)"   # not Join-Path: the made-up drive isn't there
+        $rows += [PSCustomObject]@{
+            Name = $a.Folder; Id = ''; Version = [string]$a.Version; Available = ''; Source = ''; Status = ''
+            Index = $rows.Count; Key = $a.Folder; FolderPath = $path
+            ExePath = $(if ($a.Exe) { "$path\$($a.Exe)" } else { '' }); ExeName = [string]$a.Exe
+            ProductName = [string]$a.Product; Company = [string]$a.Company; Description = ''
+            Query = Get-PortableSearchName $a.Folder; AltQuery = ''
+            Confirmed = $false; NotInWinget = [bool]$a.NotInWinget; InstallerType = ''; Hits = @()
+        }
     }
+    $script:portableRows = $rows
+    $lines = @()
+    foreach ($r in $rows) {
+        $a = $script:DemoPortableApps[$r.Index]
+        if ($a.Confirmed) { $r.Id = $a.Id; $r.Source = 'winget'; $r.Confirmed = $true }
+        if (-not $r.ExePath -or $r.NotInWinget) { continue }
+        if ($a.Id -and -not $a.Confirmed) { $lines += "@@PICK`t$($r.Index)`t$($a.Id)" }
+        $p = $script:DemoPortablePackages | Where-Object { $_.Id -eq $a.Id } | Select-Object -First 1
+        if (-not $p) { Write-AppLog "$($r.Name): nothing in winget by that name`r`n"; continue }
+        if (-not $a.Confirmed) { $lines += "@@HIT`t$($r.Index)`t$($p.Name)`t$($p.Id)`t$($p.Version)" }
+        $type = if ($p.InstallerType -match '^(\S+)\s*\(zip\)$') { "zip/$($Matches[1])" } else { $p.InstallerType }
+        $lines += "@@SHOW`t$($r.Index)`t$($p.Version)`t$type"
+        Write-AppLog "$($r.Name): winget has $($p.Version) ($($p.Id))`r`n"
+    }
+    Complete-PortableCheck -Lines $lines
+}
+
+function Start-PortableCheck {
+    if ($script:Demo) { Start-DemoPortableCheck; return }
     if (-not $script:PortableFolder -or -not (Test-Path -LiteralPath $script:PortableFolder -PathType Container)) {
         if ($script:PortableFolder) {
             [void](Show-FriendlyDialog -Kind Warning -Title "Can't find your portable apps folder" -YesText 'Pick it' `
@@ -827,7 +870,7 @@ function Show-PortableMatchDialog {
         }
     }
     Export-PortableMap
-    Update-PortableRowFromDisk -Row $Row
+    if (-not $script:Demo) { Update-PortableRowFromDisk -Row $Row }   # demo: the made-up folder isn't on disk
     Update-PortableRowStatus -Row $Row
     $dataGrid.Items.Refresh()
     $script:detailsItem = $null
@@ -965,7 +1008,7 @@ function Start-PortableUpdate {
     param([object[]]$Items)
     if ($script:Demo) {
         [void](Show-FriendlyDialog -Kind Info -Title 'Not in demo mode' -YesText 'OK' `
-            -Message "Portable apps aren't part of the demo: it would look through a real folder and copy files into it.")
+            -Message "Updating portable apps isn't part of the demo: it would download files and copy them into a real folder.")
         return
     }
     if (@($Items).Count -eq 0) {
