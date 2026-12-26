@@ -12,7 +12,7 @@ $script:DarkColours = @{
     '#2B2340' = '#ECE6F7'; '#5E5672' = '#BDB4D0'; '#8A80A0' = '#A69CBE'; '#9D93C0' = '#ACA2CB'; '#EEE8FF' = '#3A3354'
     '#EDE8FF' = '#3A3354'; '#CDEFFF' = '#24465C'; '#CFE0FF' = '#33406B'; '#7BE0A0' = '#2E7D4F'; '#FFE066' = '#7A6414'
     '#FFB4C2' = '#7E3B4A'; '#7FD8FF' = '#2C6A86'
-    '#C9CDD8' = '#3E4350'; '#8A90A2' = '#8E95A6'; '#5A6072' = '#A3A9B8'
+    '#7F8597' = '#3E4350'; '#6E7487' = '#8E95A6'; '#5A6072' = '#A3A9B8'
 }
 $script:ThemeMode = 'Light'
 try {
@@ -234,10 +234,10 @@ function Set-DarkTitleBar($Win) {
                                             <Thumb>
                                                 <Thumb.Template>
                                                     <ControlTemplate TargetType="Thumb">
-                                                        <Border x:Name="ThumbBar" Width="6" Margin="0,3" CornerRadius="4" HorizontalAlignment="Center" Background="#C9CDD8"/>
+                                                        <Border x:Name="ThumbBar" Width="6" Margin="0,3" CornerRadius="4" HorizontalAlignment="Center" Background="#7F8597"/>
                                                         <ControlTemplate.Triggers>
                                                             <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="True"><Setter TargetName="ThumbBar" Property="Width" Value="9"/></DataTrigger>
-                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbBar" Property="Background" Value="#8A90A2"/></Trigger>
+                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbBar" Property="Background" Value="#6E7487"/></Trigger>
                                                             <Trigger Property="IsDragging" Value="True"><Setter TargetName="ThumbBar" Property="Background" Value="#5A6072"/></Trigger>
                                                         </ControlTemplate.Triggers>
                                                     </ControlTemplate>
@@ -264,10 +264,10 @@ function Set-DarkTitleBar($Win) {
                                             <Thumb>
                                                 <Thumb.Template>
                                                     <ControlTemplate TargetType="Thumb">
-                                                        <Border x:Name="ThumbBar" Height="6" Margin="3,0" CornerRadius="4" VerticalAlignment="Center" Background="#C9CDD8"/>
+                                                        <Border x:Name="ThumbBar" Height="6" Margin="3,0" CornerRadius="4" VerticalAlignment="Center" Background="#7F8597"/>
                                                         <ControlTemplate.Triggers>
                                                             <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="True"><Setter TargetName="ThumbBar" Property="Height" Value="9"/></DataTrigger>
-                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbBar" Property="Background" Value="#8A90A2"/></Trigger>
+                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbBar" Property="Background" Value="#6E7487"/></Trigger>
                                                             <Trigger Property="IsDragging" Value="True"><Setter TargetName="ThumbBar" Property="Background" Value="#5A6072"/></Trigger>
                                                         </ControlTemplate.Triggers>
                                                     </ControlTemplate>

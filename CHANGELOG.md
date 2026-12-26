@@ -12,6 +12,7 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ### Changed
 - **Demo mode** now has made-up portable apps as well. The Portable Apps button lists seven of them in a made-up folder, showing each kind of status (update available, installer only, up to date, a match to check, no match, not in winget, no program found), instead of saying portable apps aren't part of the demo. No folder is read and nothing is copied; updating a portable app still says it isn't part of the demo.
+- Easier-to-see scrollbars in the light look: the scrollbar handle is darker, so it stands out clearly against the page. The dark look is unchanged.
 
 ## [1.13] - 2026-12-26
 
