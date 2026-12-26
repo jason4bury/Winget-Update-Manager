@@ -41,6 +41,12 @@
 .PARAMETER KeepDesktopIcons
     With -UpgradeAll: don't remove desktop icons created by the upgrades.
 
+.PARAMETER Demo
+    Demo mode, for tests and README pictures (also WUM_DEMO=1 or WUM_TEST=1): no admin
+    relaunch, made-up update rows, and winget (or any other program) is never run, so
+    nothing is installed, upgraded or removed. Settings go to a demo folder in TEMP.
+    WUM_TEST_HOOK=<script> is dot-sourced just before the window opens (tests).
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Winget-Update-Manager.ps1
     Opens the GUI. Normally it's started from the "Winget Update Manager" shortcut, which
@@ -51,7 +57,7 @@
     Upgrades everything with no window and logs to %ProgramData%.
 
 .NOTES
-    Version:   1.12 (keep in step with CHANGELOG.md)
+    Version:   1.13 (keep in step with CHANGELOG.md)
     Author:    Jason Rhodes
     Licence:   MIT - see LICENSE
     Settings:  %APPDATA%\Winget Update Manager\settings.json
@@ -66,19 +72,29 @@ param(
     [string]$LogPath,
     [switch]$SkipUnknown,
     [switch]$IncludeStore,
-    [switch]$KeepDesktopIcons
+    [switch]$KeepDesktopIcons,
+    [switch]$Demo
 )
 
 # The app's display name, used for the window, dialogs and the settings/log folders.
 $script:AppName    = 'Winget Update Manager'
 # Must match the newest version in CHANGELOG.md (Build.cmd checks they agree).
-$script:AppVersion = '1.12'
+$script:AppVersion = '1.13'
 # Taskbar ID, the same one the shortcut carries, so the taskbar button shows this app's icon
 # and a pinned button starts the app (see New-WingetUpdateManagerShortcut.ps1).
 $script:AppId      = 'jason4bury.Winget-Update-Manager'
 
 $script:cliMode = [bool]$UpgradeAll
 $script:showConsole = $script:cliMode -and -not $Silent
+
+# Demo mode (tests and README pictures): made-up updates, no admin, and no program is ever run
+# (Start-HiddenProcess hands back made-up winget output instead). Its settings live in TEMP, so
+# your own settings, portable apps list and "Updates itself" list are never touched.
+$script:Demo = $Demo.IsPresent -or ($env:WUM_DEMO -eq '1') -or ($env:WUM_TEST -eq '1')
+if ($script:Demo) {
+    if ($script:cliMode) { Write-Output 'Demo mode: -UpgradeAll does nothing in demo mode.'; exit 0 }
+    $env:APPDATA = Join-Path ([System.IO.Path]::GetTempPath()) 'Winget Update Manager demo'
+}
 
 # ---------------------------------------------------------------------------
 # Hide the PowerShell console window this script is running in, if any, so
@@ -133,7 +149,7 @@ $script:boundParams = $PSBoundParameters
 # ---------------------------------------------------------------------------
 $currentIdentity  = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $currentPrincipal = New-Object System.Security.Principal.WindowsPrincipal($currentIdentity)
-if (-not $currentPrincipal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
+if (-not $script:Demo -and -not $currentPrincipal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
     $exe = (Get-Process -Id $PID).Path
     $windowStyle = if ($script:showConsole) { 'Normal' } else { 'Hidden' }
     try {
@@ -191,6 +207,8 @@ $script:AssetsDir  = @((Join-Path $script:ProgramDir 'assets'), (Join-Path (Spli
 $script:PartsDir = Join-Path $script:ProgramDir 'parts'
 . (Join-Path $script:PartsDir '01-Winget-and-logging.ps1')
 . (Join-Path $script:PartsDir '02-Updates-itself.ps1')
+# Demo: a stand-in name only. Start-HiddenProcess never runs it (or anything else) in demo mode.
+if ($script:Demo) { $script:WingetExe = 'winget.exe' }
 # ===========================================================================
 # Unattended mode: -UpgradeAll. No window; log to file; exit with winget's code.
 # ===========================================================================
@@ -304,5 +322,7 @@ Update-ActionButton
 
 # Kick off an initial check as soon as the window is shown.
 $window.Add_ContentRendered({ Invoke-Safely { Start-UpdateCheck } })
+if ($script:Demo) { $window.Title = "$($window.Title) (demo)" }
+if ($env:WUM_TEST_HOOK) { . $env:WUM_TEST_HOOK }
 
 $window.ShowDialog() | Out-Null

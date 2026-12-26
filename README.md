@@ -6,7 +6,7 @@
 
 A friendly window for winget: check for updates, upgrade, install and remove apps without the command line.
 
-![Version](https://img.shields.io/badge/version-v1.12-5B7CFA)
+![Version](https://img.shields.io/badge/version-v1.13-5B7CFA)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell&logoColor=white)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
@@ -37,11 +37,11 @@ A friendly window for winget: check for updates, upgrade, install and remove app
 
 - Windows 10 or 11 with [App Installer](https://apps.microsoft.com/detail/9nblggh4nns1), which provides winget. winget 1.5 or later is needed for excluding apps (`winget pin`).
 - Windows PowerShell 5.1 (built into Windows). PowerShell 7 also works when running the script yourself.
-- Administrator rights. The app asks for them (UAC) when it starts.
+- Administrator rights. The app asks for them (UAC) when it starts. (Not in demo mode: start the script with `-Demo`, or set `WUM_DEMO=1`, to see made-up updates without admin rights. winget is never run then, so nothing is installed or upgraded. `tools\Test-Demo.ps1` checks it.)
 
 ## 📦 Installation
 
-1. Download `Winget-Update-Manager-v1.12.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
+1. Download `Winget-Update-Manager-v1.13.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
 2. Double-click **Winget Update Manager.cmd** in the unzipped folder. It makes a **Winget Update Manager** shortcut there and in the Start menu, and starts the app. From then on, use the shortcut, the Start menu or a pinned taskbar button.
 
 The app asks for administrator rights (UAC) each time it starts. Nothing is installed and no Windows settings are changed. The shortcut runs the script with PowerShell's execution policy bypassed for that run only.

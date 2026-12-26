@@ -298,6 +298,7 @@ function Complete-PackageDetail {
 function Open-Url {
     param([string]$Url)
     if (-not $Url -or $Url -notmatch '^https?://') { return }
+    if ($script:Demo) { Write-AppLog "Demo mode: the browser isn't opened ($Url is made up).`r`n"; return }
     # Launched via explorer.exe so the browser opens un-elevated as the normal user,
     # rather than inheriting this app's administrator rights.
     try { Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$Url`"" } catch { Write-AppLog "Couldn't open $($Url): $($_.Exception.Message)`r`n" }

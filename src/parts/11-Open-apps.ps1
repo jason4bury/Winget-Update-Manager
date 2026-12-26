@@ -61,7 +61,7 @@ function Get-RunningPackageApp {
     # itself). Returns one entry per app that's open: Item, Folder, Processes.
     param([object[]]$Items)
     $found = @()
-    if (-not $Items) { return $found }
+    if (-not $Items -or $script:Demo) { return $found }   # demo: never closes a real app
     # ExecutablePath is sometimes blank (a program started as administrator, for one),
     # so fall back to the program named at the start of its command line.
     try {

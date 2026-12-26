@@ -445,6 +445,11 @@ foreach ($j in $jobs) {
 '@
 
 function Start-PortableCheck {
+    if ($script:Demo) {
+        [void](Show-FriendlyDialog -Kind Info -Title 'Not in demo mode' -YesText 'OK' `
+            -Message "Portable apps aren't part of the demo: it would look through a real folder and copy files into it.")
+        return
+    }
     if (-not $script:PortableFolder -or -not (Test-Path -LiteralPath $script:PortableFolder -PathType Container)) {
         if ($script:PortableFolder) {
             [void](Show-FriendlyDialog -Kind Warning -Title "Can't find your portable apps folder" -YesText 'Pick it' `
@@ -602,7 +607,7 @@ function Start-SelfUpdateCheck {
     $jobs = @($Rows | Where-Object {
         $_.Id -and -not ([string]$_.Id).EndsWith($ellipsis) -and $_.Available -and -not (Get-SelfUpdateEntry -Row $_)
     } | ForEach-Object { [PSCustomObject]@{ Name = $_.Name; Id = $_.Id; Source = $_.Source } })
-    if ($jobs.Count -eq 0) {
+    if ($jobs.Count -eq 0 -or $script:Demo) {   # demo: no check script is run
         Write-SelfUpdateNote -Rows $Rows
         return
     }
@@ -958,6 +963,11 @@ foreach ($j in $jobs) {
 
 function Start-PortableUpdate {
     param([object[]]$Items)
+    if ($script:Demo) {
+        [void](Show-FriendlyDialog -Kind Info -Title 'Not in demo mode' -YesText 'OK' `
+            -Message "Portable apps aren't part of the demo: it would look through a real folder and copy files into it.")
+        return
+    }
     if (@($Items).Count -eq 0) {
         [void](Show-FriendlyDialog -Kind Info -Title 'Pick some apps first' -YesText 'Got it' `
             -Message "Click an app with ""Update available"" to select it. Hold Ctrl to pick a few, or Shift to pick a whole run of them.")

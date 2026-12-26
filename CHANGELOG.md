@@ -8,6 +8,11 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.13] - 2026-12-26
+
+### Added
+- **Demo mode** for tests and pictures: start it with `-Demo` (or set `WUM_DEMO=1`). It doesn't ask for administrator rights, shows made-up updates, and never runs winget, so nothing is installed, upgraded or removed. Your own settings are left alone. The README picture was taken this way.
+
 ## [1.12] - 2026-12-26
 
 ### Changed

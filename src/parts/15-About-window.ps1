@@ -7,6 +7,9 @@
 # ---------------------------------------------------------------------------
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
+        'A demo mode for tests and pictures (-Demo): made-up updates, no admin prompt, and winget is never run, so nothing is installed or upgraded'
+    )
+    '1.12' = @(
         'If something goes wrong when you click a button, the app now says so and keeps going, instead of closing',
         'Problems reading or saving settings now show in the log instead of passing silently'
     )

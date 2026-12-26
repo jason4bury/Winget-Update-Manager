@@ -211,7 +211,7 @@ $script:reportedSkips = New-Object System.Collections.Generic.HashSet[string]
 function Remove-NewDesktopShortcut {
     param([string[]]$Before, [string[]]$RelatedNames)
 
-    if (-not $Before) { return }
+    if (-not $Before -or $script:Demo) { return }   # demo: nothing was installed, so no icon is ever removed
 
     $after = Get-DesktopShortcutSnapshot
     $new   = @($after | Where-Object { $Before -notcontains $_ })
@@ -249,6 +249,22 @@ function Start-HiddenProcess {
       that, and cmd.exe does the redirection to the files the log pane reads from.
     #>
     param([string]$FilePath, [string]$Arguments, [string]$OutFile, [string]$ErrFile, [string]$WorkingDirectory)
+
+    if ($script:Demo) {
+        # Demo mode: the program asked for is never run. Made-up winget output goes into the
+        # output file, and a cmd.exe that only exits stands in for the process, so the
+        # app's timers see a job start and finish as usual.
+        $script:DemoRuns = @($script:DemoRuns) + "$(Split-Path -Leaf $FilePath) $Arguments"
+        [System.IO.File]::WriteAllText($OutFile, (Get-DemoWingetOutput -Arguments $Arguments), (New-Object System.Text.UTF8Encoding($false)))
+        $stand = New-Object System.Diagnostics.ProcessStartInfo
+        $stand.FileName        = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $stand.Arguments       = '/d /c exit 0'
+        $stand.UseShellExecute = $false
+        $stand.CreateNoWindow  = $true
+        $standIn = [System.Diagnostics.Process]::Start($stand)
+        $script:DemoStandIns = @($script:DemoStandIns) + $standIn.Id
+        return $standIn
+    }
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName        = Join-Path $env:SystemRoot 'System32\cmd.exe'
@@ -302,5 +318,76 @@ function Stop-ProcessTree {
             [void]([System.Diagnostics.Process]::Start($kill)).WaitForExit(10000)
         }
     } catch { }  # best effort: the process may already have ended
+}
+
+# ---------------------------------------------------------------------------
+# Demo mode: made-up winget answers (see -Demo in ..\Winget-Update-Manager.ps1).
+# Made-up packages from made-up publishers (Contoso, Fabrikam, Northwind are
+# Microsoft's own example company names); links go to example.com.
+# ---------------------------------------------------------------------------
+$script:DemoRuns = @()
+$script:DemoStandIns = @()   # process ids of the cmd.exe stand-ins (tools\Test-Demo.ps1 checks them)
+$script:DemoPackages = @(
+    [PSCustomObject]@{ Name = 'Contoso Browser';      Id = 'Contoso.Browser';       Version = '118.0.2';  Available = '119.0.1'; Publisher = 'Contoso Ltd';    Licence = 'Freeware'; About = 'A made-up web browser for the demo. Fast, tidy and entirely imaginary.' }
+    [PSCustomObject]@{ Name = 'Demo Photo Editor';    Id = 'DemoSoft.PhotoEditor';  Version = '4.2.0';    Available = '4.3.1';   Publisher = 'DemoSoft';       Licence = 'MIT';      About = 'A made-up photo editor: crop, straighten and brighten pictures. It only exists in this demo.' }
+    [PSCustomObject]@{ Name = 'Example Music Player'; Id = 'Example.MusicPlayer';   Version = '2.7.14';   Available = '3.0.5';   Publisher = 'Example Audio';  Licence = 'GPL-3.0';  About = 'A made-up music player with playlists and a sleep timer.' }
+    [PSCustomObject]@{ Name = 'Fabrikam Notes';       Id = 'Fabrikam.Notes';        Version = '1.143.1';  Available = '1.145.2'; Publisher = 'Fabrikam Inc';   Licence = 'Freeware'; About = 'A made-up notes app that keeps your lists in one place.' }
+    [PSCustomObject]@{ Name = 'Northwind Backup';     Id = 'Northwind.Backup';      Version = '7.6.10';   Available = '7.7.0';   Publisher = 'Northwind Software'; Licence = 'Proprietary'; About = 'A made-up backup tool that copies your folders to another drive every night. Nothing in this demo is real, so nothing is backed up either.' }
+    [PSCustomObject]@{ Name = 'Sample Zip Tool';      Id = 'Sample.ZipTool';        Version = '23.01';    Available = '24.08';   Publisher = 'Sample Labs';    Licence = 'LGPL-2.1'; About = 'A made-up tool for packing and unpacking zip files.' }
+    [PSCustomObject]@{ Name = 'Demo Text Editor';     Id = 'DemoSoft.TextEditor';   Version = '8.6.9';    Available = '';        Publisher = 'DemoSoft';       Licence = 'GPL-2.0';  About = 'A made-up text editor, already up to date.' }
+    [PSCustomObject]@{ Name = 'Example Video Player'; Id = 'Example.VideoPlayer';   Version = '3.0.21';   Available = '';        Publisher = 'Example Video';  Licence = 'GPL-2.0';  About = 'A made-up video player, already up to date.' }
+)
+
+function Format-DemoTable {
+    # A column-aligned table laid out the way winget prints one.
+    param([string[]]$Columns, [object[]]$Rows, [string]$Footer)
+    $widths = foreach ($c in $Columns) { [Math]::Max($c.Length, (@($Rows | ForEach-Object { ([string]$_.$c).Length }) + 0 | Measure-Object -Maximum).Maximum) + 1 }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add(((0..($Columns.Count - 1) | ForEach-Object { $Columns[$_].PadRight($widths[$_]) }) -join '').TrimEnd())
+    $lines.Add('-' * (($widths | Measure-Object -Sum).Sum))
+    foreach ($r in $Rows) { $lines.Add(((0..($Columns.Count - 1) | ForEach-Object { ([string]$r.($Columns[$_])).PadRight($widths[$_]) }) -join '').TrimEnd()) }
+    if ($Footer) { $lines.Add($Footer) }
+    return ($lines -join "`r`n")
+}
+
+function Get-DemoWingetOutput {
+    # What winget would print for these arguments, made up. Nothing is run.
+    param([string]$Arguments)
+    $note = "(Demo mode: made-up packages. winget was not run, and nothing was installed, upgraded or removed.)`r`n`r`n"
+    $a = $Arguments.Trim()
+    $withSource = { param($rows) @($rows | ForEach-Object { $_ | Select-Object Name, Id, Version, Available, @{ n = 'Source'; e = { 'winget' } } }) }
+    switch -Regex ($a) {
+        '^--version'   { return 'v1.12.000 (demo)' }
+        '^show\b' {
+            $id = if ($a -match '--id\s+"?([^"\s]+)') { $Matches[1] } else { '' }
+            $p = $script:DemoPackages | Where-Object { $_.Id -eq $id } | Select-Object -First 1
+            if (-not $p) { return 'No package found matching input criteria.' }
+            $ver = if ($p.Available) { $p.Available } else { $p.Version }
+            $slug = $p.Id.ToLower().Replace('.', '-')
+            return (@("Found $($p.Name) [$($p.Id)]", "Version: $ver", "Publisher: $($p.Publisher)", "Author: $($p.Publisher)",
+                      "Homepage: https://example.com/$slug", "License: $($p.Licence)", "Copyright: Copyright (c) 2026 $($p.Publisher) (made up)",
+                      'Description:', "  $($p.About)", "Release Notes Url: https://example.com/$slug/release-notes", 'Tags:', '  demo', '  example',
+                      'Installer:', '  Installer Type: exe') -join "`r`n")
+        }
+        '^upgrade\s+--id|^upgrade\s+--all|^install\b|^uninstall\b|^pin\s+(add|remove)|^import\b|^export\b|^source\b' {
+            return $note + 'Demo: nothing to do.'
+        }
+        '^upgrade\b' {
+            $rows = & $withSource @($script:DemoPackages | Where-Object Available)
+            return $note + (Format-DemoTable -Columns 'Name', 'Id', 'Version', 'Available', 'Source' -Rows $rows -Footer "$($rows.Count) upgrades available.")
+        }
+        '^list\b' {
+            $rows = & $withSource $script:DemoPackages
+            return $note + (Format-DemoTable -Columns 'Name', 'Id', 'Version', 'Available', 'Source' -Rows $rows)
+        }
+        '^pin\s+list' { return $note + 'There are no pins configured.' }
+        '^search\b' {
+            $q = if ($a -match '^search\s+"([^"]*)"') { $Matches[1] } else { '' }
+            $rows = @(& $withSource @($script:DemoPackages | Where-Object { $_.Name -like "*$q*" -or $_.Id -like "*$q*" }) | Select-Object Name, Id, @{ n = 'Version'; e = { if ($_.Available) { $_.Available } else { $_.Version } } }, Source)
+            if (-not $rows.Count) { return $note + 'No package found matching input criteria.' }
+            return $note + (Format-DemoTable -Columns 'Name', 'Id', 'Version', 'Source' -Rows $rows)
+        }
+        default { return $note + 'Demo: nothing was run.' }
+    }
 }
 
