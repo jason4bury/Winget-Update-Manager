@@ -13,6 +13,9 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 ### Added
 - **Demo mode** for tests and pictures: start it with `-Demo` (or set `WUM_DEMO=1`). It doesn't ask for administrator rights, shows made-up updates, and never runs winget, so nothing is installed, upgraded or removed. Your own settings are left alone. The README picture was taken this way.
 
+### Removed
+- The README's portable apps picture, which showed the names of real portable apps. Demo mode has no made-up portable apps to show yet.
+
 ## [1.12] - 2026-12-26
 
 ### Changed
