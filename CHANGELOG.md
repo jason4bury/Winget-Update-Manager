@@ -8,6 +8,11 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.15] - 2026-12-27
+
+### Changed
+- **Help** has a new look, like Download Queue Board's: buttons along the top for each topic (Updates, Apps, Portable apps, Details and options and More), a big title for the page, headings in the app's colour, and lists with bullets and numbers so the steps are easier to follow. The wording is the same, just grouped into pages.
+
 ## [1.14] - 2026-12-26
 
 ### Changed

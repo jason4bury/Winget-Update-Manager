@@ -7,6 +7,9 @@
 # ---------------------------------------------------------------------------
 $script:AboutWhatsNew = [ordered]@{
     $script:AppVersion = @(
+        'Help has a new look, like Download Queue Board''s: buttons along the top for each topic, a big title for the page, headings in the app''s colour, and bullets and numbers. The wording is the same, just grouped into pages'
+    )
+    '1.14' = @(
         'Demo mode now has made-up portable apps too, so the Portable Apps button shows a filled list (with every kind of status) instead of saying it isn''t part of the demo',
         'Easier-to-see scrollbars in the light look: the scrollbar handle is darker'
     )

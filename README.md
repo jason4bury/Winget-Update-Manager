@@ -6,7 +6,7 @@
 
 A friendly window for winget: check for updates, upgrade, install and remove apps without the command line.
 
-![Version](https://img.shields.io/badge/version-v1.14-5B7CFA)
+![Version](https://img.shields.io/badge/version-v1.15-5B7CFA)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell&logoColor=white)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)

@@ -1,47 +1,79 @@
 # Winget Update Manager, part 16 of 16: the Help window, the Look button, and closing the window.
 # Loaded in order by ..\Winget-Update-Manager.ps1 into its own scope; it does not run on its own.
 # ---------------------------------------------------------------------------
-# Help window - the same look as About, sharing the main window's styles.
+# Help window: one page per topic, with buttons along the top (like Download Queue Board's),
+# in the main window's colours and styles.
 # ---------------------------------------------------------------------------
-$script:HelpTopics = @(
-    ,@('Updates', "Winget Update Manager checks for updates when it opens and lists the outdated apps. Upgrade All updates every one that isn't excluded; Upgrade Selected updates just the ones you pick (Ctrl+click or Shift+click to pick more than one). Check for Updates looks again.`n""Updates itself"" in the last column means winget lists an update but can't install it, for one of two reasons. The app was installed just for you while winget only has an installer for everyone (Docker Desktop is a common one), or winget only has a different kind of installer from the one the app was put on with (Microsoft Edge, which comes with Windows, is the usual one). Update those from inside the app itself; Upgrade All and Upgrade Selected leave them alone.`nIf an app you're updating is open (TapMap in the system tray, for example), you're asked whether to close it first. Its installer can't replace files while it runs. It's opened again when the updates finish.")
-    ,@('Finding and installing apps', "Type in the search box and press Enter to search winget's sources, then Install Selected. Clear (the x beside it, or Esc) empties the search box. Installed Apps lists everything on the PC, including apps that didn't come from winget, and Uninstall Selected removes the ones you pick.")
-    ,@('Keeping apps as they are', "Exclude Selected keeps the apps you pick out of Upgrade All. Exclusions are winget pins, so they also apply to winget upgrade --all and to unattended runs. Excluded Apps shows them, and lets you bring them back.")
-    ,@('Moving to another PC', "Export List saves the apps on this PC to a file; Import List on the other PC installs them (winget export and winget import).")
-    ,@('Portable apps', "For programs that run from a folder instead of being installed. Choose Folder picks the folder they're in (each app in its own folder inside it), then Check Portable Apps reads each app's version from its .exe and compares it with winget. Apps are matched to winget by name: a suggested match says ""check the match"" until you confirm it, either with Match Selected (which can also mark an app as not in winget, or pick a different .exe; the x beside its search box empties it) or when you update it.`nUpdate Selected downloads the new version with winget and copies it into the app's folder. Every file it replaces is kept in _Old versions inside your portable apps folder first, and settings files are left alone. Close the apps before updating. Apps that winget only has as an installer say ""installer only"" and are left for you to install.")
-    ,@('Details and the log', "Select an app and the Details pane fills in by itself: publisher, licence, description, release notes and links. The log shows what winget is doing, with a progress card and a Cancel button that also stops the installer winget started. Save Log keeps a copy.")
-    ,@('Options', "Include unknown versions: also list apps whose installed version winget can't read.`nSkip Microsoft Store source: leave Store apps out of checks and upgrades.`nTidy up new desktop icons: after installs and upgrades, remove new desktop icons whose names match the apps involved.")
-    ,@('When winget has trouble', "Failed when searching source: try Reset Sources, then Diagnose Network, which also checks for a proxy or SSL inspection. Winget Update Manager needs administrator rights, so it asks when it starts.")
-    ,@('Look and keys', "Look switches between Light, Dark and the same as Windows; the new look is used the next time it starts.`nF1  this help     Enter in the search box  search     Esc in the search box  empty it")
-)
+$script:HelpText = @'
+=== Updates
+## Checking and updating
+Winget Update Manager checks for updates when it opens and lists the outdated apps.
+- Upgrade All updates every one that isn't excluded.
+- Upgrade Selected updates just the ones you pick (Ctrl+click or Shift+click to pick more than one).
+- Check for Updates looks again.
+## "Updates itself"
+"Updates itself" in the last column means winget lists an update but can't install it, for one of two reasons:
+- The app was installed just for you while winget only has an installer for everyone (Docker Desktop is a common one).
+- Winget only has a different kind of installer from the one the app was put on with (Microsoft Edge, which comes with Windows, is the usual one).
+Update those from inside the app itself; Upgrade All and Upgrade Selected leave them alone.
+## Apps that are open
+If an app you're updating is open (TapMap in the system tray, for example), you're asked whether to close it first. Its installer can't replace files while it runs. It's opened again when the updates finish.
+
+=== Apps
+## Finding and installing apps
+Type in the search box and press Enter to search winget's sources, then Install Selected. Clear (the x beside it, or Esc) empties the search box.
+## Installed apps
+Installed Apps lists everything on the PC, including apps that didn't come from winget, and Uninstall Selected removes the ones you pick.
+## Keeping apps as they are
+Exclude Selected keeps the apps you pick out of Upgrade All. Exclusions are winget pins, so they also apply to winget upgrade --all and to unattended runs. Excluded Apps shows them, and lets you bring them back.
+## Moving to another PC
+Export List saves the apps on this PC to a file; Import List on the other PC installs them (winget export and winget import).
+
+=== Portable apps
+## Portable apps
+For programs that run from a folder instead of being installed.
+1. Choose Folder picks the folder they're in (each app in its own folder inside it).
+2. Check Portable Apps reads each app's version from its .exe and compares it with winget.
+3. Apps are matched to winget by name: a suggested match says "check the match" until you confirm it, either with Match Selected (which can also mark an app as not in winget, or pick a different .exe; the x beside its search box empties it) or when you update it.
+## Updating them
+Update Selected downloads the new version with winget and copies it into the app's folder. Every file it replaces is kept in _Old versions inside your portable apps folder first, and settings files are left alone. Close the apps before updating. Apps that winget only has as an installer say "installer only" and are left for you to install.
+
+=== Details and options
+## Details and the log
+Select an app and the Details pane fills in by itself: publisher, licence, description, release notes and links. The log shows what winget is doing, with a progress card and a Cancel button that also stops the installer winget started. Save Log keeps a copy.
+## Options
+- Include unknown versions: also list apps whose installed version winget can't read.
+- Skip Microsoft Store source: leave Store apps out of checks and upgrades.
+- Tidy up new desktop icons: after installs and upgrades, remove new desktop icons whose names match the apps involved.
+
+=== More
+## When winget has trouble
+Failed when searching source: try Reset Sources, then Diagnose Network, which also checks for a proxy or SSL inspection. Winget Update Manager needs administrator rights, so it asks when it starts.
+## Look
+Look switches between Light, Dark and the same as Windows; the new look is used the next time it starts.
+## Keys
+- F1: this help.
+- Enter in the search box: search.
+- Esc in the search box: empty it.
+'@
 function Show-HelpWindow {
+    <# -Topic opens a page, such as More. #>
+    param([string]$Topic = 'Updates')
     [xml]$helpXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Help" Width="680" Height="640" MinWidth="480" MinHeight="400"
+        Title="Help" Width="1100" Height="880" MinWidth="560" MinHeight="420"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="#FFF7EA" FontFamily="Segoe UI" FontSize="13" Foreground="#2B2340">
-    <DockPanel Margin="16">
-        <Border DockPanel.Dock="Top" CornerRadius="20" Padding="16,12" BorderBrush="#2B2340" BorderThickness="1.5">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#3FA4EE" Offset="0"/>
-                    <GradientStop Color="#5B6CF0" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.Background>
-            <StackPanel Orientation="Horizontal">
-                <Image x:Name="HelpLogo" Width="54" Height="54" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Help" FontSize="22" FontWeight="Bold" Foreground="#FEFEFE"/>
-                    <TextBlock Text="How Winget Update Manager works" Foreground="#FEFEFE"/>
-                </StackPanel>
-            </StackPanel>
-        </Border>
+        Background="#FFF7EA" FontFamily="Segoe UI" FontSize="14.5" Foreground="#2B2340">
+    <DockPanel Margin="22,18,22,16">
+        <WrapPanel x:Name="HelpTabs" DockPanel.Dock="Top" Margin="0,0,0,14"/>
         <Button x:Name="HelpClose" DockPanel.Dock="Bottom" HorizontalAlignment="Right" Content="Close" Tag="&#xE73E;" Style="{DynamicResource MintButton}"
                 Margin="0,14,0,4" IsDefault="True" IsCancel="True"/>
-        <ScrollViewer Margin="0,14,0,0" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="HelpBody"/>
-        </ScrollViewer>
+        <Border BorderBrush="#EADFCB" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+            <ScrollViewer x:Name="HelpScroll" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="HelpHost" Margin="0,0,14,0" MaxWidth="880" HorizontalAlignment="Left"/>
+            </ScrollViewer>
+        </Border>
     </DockPanel>
 </Window>
 '@
@@ -50,24 +82,63 @@ function Show-HelpWindow {
     $help.Resources.MergedDictionaries.Add($window.Resources)
     $help.Owner = $window
     if ($window.Icon) { $help.Icon = $window.Icon }
+    $wa = [Windows.SystemParameters]::WorkArea
+    $help.Width = [math]::Min(1100, $wa.Width * 0.95); $help.Height = [math]::Min(880, $wa.Height * 0.95)
     $help.Title = "Help - $($script:AppName) v$($script:AppVersion)"
-    $help.FindName('HelpLogo').Source = $imgLogo.Source
-    $body = $help.FindName('HelpBody')
-    foreach ($t in $script:HelpTopics) {
-        $card = New-Object System.Windows.Controls.Border
-        $card.Style = $window.FindResource('CardBox')
-        $card.Padding = New-Object System.Windows.Thickness 14, 12, 14, 12
-        $card.Margin = New-Object System.Windows.Thickness 0, 0, 0, 10
-        $stack = New-Object System.Windows.Controls.StackPanel
-        $title = New-Object System.Windows.Controls.TextBlock
-        $title.Text = $t[0].ToUpper(); $title.Style = $window.FindResource('CardTitle')
-        $text = New-Object System.Windows.Controls.TextBlock
-        $text.Text = $t[1]; $text.TextWrapping = 'Wrap'; $text.LineHeight = 20
-        [void]$stack.Children.Add($title); [void]$stack.Children.Add($text)
-        $card.Child = $stack
-        [void]$body.Children.Add($card)
+    $pages = [ordered]@{}
+    $name = ''
+    foreach ($line in ($script:HelpText -split "`r?`n")) {
+        if ($line -match '^=== (.+)$') { $name = $Matches[1]; $pages[$name] = New-Object System.Collections.Generic.List[string]; continue }
+        if ($name) { $pages[$name].Add($line) }
     }
-    $help.FindName('HelpClose').Add_Click({ Invoke-Safely { $help.Close() } })
+    $state = @{ Window = $help; Pages = $pages; Host = $help.FindName('HelpHost'); Scroll = $help.FindName('HelpScroll'); Buttons = @{}; Accent = $window.FindResource('Periwinkle') }
+    $state.Show = {
+        param($st, [string]$Page)
+        $panel = $st.Host
+        $panel.Children.Clear()
+        foreach ($k in $st.Buttons.Keys) {
+            if ($k -eq $Page) { $st.Buttons[$k].Style = $st.Window.FindResource('SkyButton') } else { $st.Buttons[$k].Style = $st.Window.FindResource([System.Windows.Controls.Button]) }
+        }
+        $title = New-Object System.Windows.Controls.TextBlock
+        $title.Text = $Page; $title.FontSize = 22; $title.FontWeight = 'Bold'; $title.Margin = '0,0,0,4'
+        [void]$panel.Children.Add($title)
+        foreach ($line in $st.Pages[$Page]) {
+            if (-not $line.Trim()) { continue }
+            $tb = New-Object System.Windows.Controls.TextBlock
+            $tb.TextWrapping = 'Wrap'; $tb.LineHeight = 22
+            if ($line -match '^## (.+)$') {
+                $tb.Text = $Matches[1]; $tb.FontWeight = 'SemiBold'; $tb.FontSize = 16; $tb.Foreground = $st.Accent; $tb.Margin = '0,16,0,6'
+                [void]$panel.Children.Add($tb); continue
+            }
+            $mark = ''
+            if ($line -match '^(\d+)\. (.+)$') { $mark = "$($Matches[1])."; $line = $Matches[2] }
+            elseif ($line -match '^- (.+)$') { $mark = [string][char]0x2022; $line = $Matches[1] }
+            if ($mark) {
+                $row = New-Object System.Windows.Controls.DockPanel
+                $row.Margin = '6,2,0,4'
+                $m = New-Object System.Windows.Controls.TextBlock
+                $m.Text = $mark; $m.Width = 26; $m.Foreground = $st.Accent; $m.FontWeight = 'SemiBold'; $m.LineHeight = 22
+                [System.Windows.Controls.DockPanel]::SetDock($m, 'Left')
+                $tb.Text = $line
+                [void]$row.Children.Add($m); [void]$row.Children.Add($tb)
+                [void]$panel.Children.Add($row); continue
+            }
+            $tb.Text = $line; $tb.Margin = '0,0,0,6'
+            [void]$panel.Children.Add($tb)
+        }
+        $st.Scroll.ScrollToTop()
+    }
+    $tabs = $help.FindName('HelpTabs')
+    foreach ($p in $pages.Keys) {
+        $b = New-Object System.Windows.Controls.Button
+        $b.Content = $p; $b.Margin = '0,0,8,8'; $b.MinWidth = 90; $b.Tag = @{ St = $state; Page = $p }
+        $b.Add_Click({ & $this.Tag.St.Show $this.Tag.St $this.Tag.Page })
+        $state.Buttons[$p] = $b
+        [void]$tabs.Children.Add($b)
+    }
+    if (-not $pages.Contains($Topic)) { $Topic = @($pages.Keys)[0] }
+    & $state.Show $state $Topic
+    $help.FindName('HelpClose').Add_Click({ Invoke-Safely { [Windows.Window]::GetWindow($this).Close() } })
     [void]$help.ShowDialog()
 }
 
