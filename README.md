@@ -41,7 +41,7 @@ A friendly window for winget: check for updates, upgrade, install and remove app
 
 ## 📦 Installation
 
-1. Download `Winget-Update-Manager-v1.14.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
+1. Download `Winget-Update-Manager-v1.15.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
 2. Double-click **Winget Update Manager.cmd** in the unzipped folder. It makes a **Winget Update Manager** shortcut there and in the Start menu, and starts the app. From then on, use the shortcut, the Start menu or a pinned taskbar button.
 
 The app asks for administrator rights (UAC) each time it starts. Nothing is installed and no Windows settings are changed. The shortcut runs the script with PowerShell's execution policy bypassed for that run only.
@@ -86,7 +86,7 @@ Some apps don't put a version in their .exe (they show **No version in the exe**
 Point the task at the script in the release folder (or `src\` in the repo) and tick **Run with highest privileges**:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Tools\Winget Update Manager v1.03\Winget-Update-Manager.ps1" -UpgradeAll -Silent
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Tools\Winget Update Manager v1.15\Winget-Update-Manager.ps1" -UpgradeAll -Silent
 ```
 
 Started without admin rights, it asks for them (UAC), waits for the elevated run and returns winget's exit code.
