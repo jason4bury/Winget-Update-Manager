@@ -44,7 +44,8 @@ function Update-GridFilter {
                 param($row)
                 $t = $script:filterText
                 return ([string]$row.Name).IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-                       ([string]$row.Id).IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0
+                       ([string]$row.Id).IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                       ([string]$row.SourceText).IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0
             }
         }
     }
@@ -86,6 +87,9 @@ function Set-GridColumn {
     # other list shows winget's own Version, Available and Source.
     param([string]$Mode)
     $portable = $Mode -eq 'portable'
+    # Portable apps: where each one's update comes from (winget, GitHub, PortableApps.com...).
+    $dataGrid.Columns[1].Header = if ($portable) { 'Updates from' } else { 'Id' }
+    $dataGrid.Columns[1].Binding = New-Object System.Windows.Data.Binding($(if ($portable) { 'SourceText' } else { 'Id' }))
     $dataGrid.Columns[2].Header = if ($portable) { 'Your version' } else { 'Version' }
     $dataGrid.Columns[3].Header = if ($portable) { 'Latest' } else { 'Available' }
     $dataGrid.Columns[4].Header = if ($portable) { 'Status' } else { 'Source' }

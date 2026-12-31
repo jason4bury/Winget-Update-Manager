@@ -6,7 +6,7 @@
 
 A friendly window for winget: check for updates, upgrade, install and remove apps without the command line.
 
-![Version](https://img.shields.io/badge/version-v1.15-5B7CFA)
+![Version](https://img.shields.io/badge/version-v1.16-5B7CFA)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell&logoColor=white)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
@@ -18,7 +18,7 @@ A friendly window for winget: check for updates, upgrade, install and remove app
 - **Upgrade All**, or **Upgrade Selected** for one or several apps (Ctrl+click or Shift+click to pick more than one).
 - **Search** winget's sources and **Install Selected** from the results.
 - **Installed Apps** lists everything on the PC, including apps that didn't come from winget, with **Uninstall Selected**.
-- **Portable apps**: point it at a folder of programs that run from a folder instead of being installed (one folder per app), and it reads each app's version from its .exe and compares it with winget. Matches are suggested by name and confirmed once. **Update Selected** downloads the new version and copies it into the app's folder, keeping every replaced file in `_Old versions` first.
+- **Portable apps**: point it at a folder of programs that run from a folder instead of being installed (one folder per app), and it reads each app's version from its .exe and looks for a newer one in winget, on GitHub or on PortableApps.com, or uses the app's own updater. Matches are suggested by name and confirmed once. **Update Selected** downloads the new version and copies it into the app's folder, keeping every replaced file in `_Old versions` first.
 - **Exclude Selected** keeps chosen apps out of Upgrade All. Exclusions are winget pins, so they also apply to `winget upgrade --all` and to unattended mode.
 - **Export List** and **Import List** copy a set of apps from one PC to another (`winget export` / `winget import`).
 - **Details pane** that fills in by itself when you select an app: the publisher, licence, description, release notes and tags, plus Homepage and Release Notes buttons.
@@ -41,7 +41,7 @@ A friendly window for winget: check for updates, upgrade, install and remove app
 
 ## 📦 Installation
 
-1. Download `Winget-Update-Manager-v1.15.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
+1. Download `Winget-Update-Manager-v1.16.zip` from the [latest release](../../releases/latest) and unzip it wherever you like to keep it.
 2. Double-click **Winget Update Manager.cmd** in the unzipped folder. It makes a **Winget Update Manager** shortcut there and in the Start menu, and starts the app. From then on, use the shortcut, the Start menu or a pinned taskbar button.
 
 The app asks for administrator rights (UAC) each time it starts. Nothing is installed and no Windows settings are changed. The shortcut runs the script with PowerShell's execution policy bypassed for that run only.
@@ -71,13 +71,20 @@ Start Winget Update Manager (the shortcut, the Start menu, or **Winget Update Ma
 For programs you keep in a folder and run from there, such as `E:\Programs\Rufus\rufus.exe`, that Windows doesn't know are installed.
 
 1. Click **Choose Folder...** under Portable Apps and pick the folder that holds them. Each app needs its own folder inside it; folders starting with `_` are skipped.
-2. Click **Check Portable Apps**. For each app it picks the main .exe (the one named most like its folder, leaving out uninstallers, updaters and bundled tools such as ffmpeg), reads its version and looks the app up in winget.
-3. A match found by name shows **check the match** until you confirm it. Select the app and click **Match Selected...** to confirm it, search for a different package, choose a different .exe, or mark it **Not in winget** so it isn't checked again.
-4. Select apps that say **Update available** and click **Update Selected**. Close them first. winget downloads each new version (checking its hash), and:
+2. Click **Check Portable Apps**. For each app it picks the main .exe (the one named most like its folder, leaving out uninstallers, updaters and bundled tools such as ffmpeg), reads its version and looks for a newer one. The **Updates from** column says where:
+   - **winget**, when it has the app as a zip or a single .exe;
+   - **GitHub**, when winget only has an installer (or doesn't have the app) and the app's GitHub project has a Windows zip in its latest release. Many are found by themselves, from the link in the winget package or a short built-in list; for others, paste the GitHub page into **Match Selected...**;
+   - **PortableApps.com**, for packages from there (they have `App\AppInfo\appinfo.ini`): the version on the app's portableapps.com page;
+   - **Its own updater**, for apps that come with one, such as `updater.bat` or `AutoUpdater2.exe`.
+3. A match found by name shows **check the match** until you confirm it. Select the app and click **Match Selected...** to confirm it, search for a different package, give it a GitHub project instead, choose a different .exe, or mark it **Not in winget** so it isn't checked again.
+4. Select apps that say **Update available** (or **Has its own updater**) and click **Update Selected**. Close them first. For winget and GitHub, the new version is downloaded (winget checks its hash), and:
    - a single .exe replaces the app's .exe (a version in its name, like `rufus-4.6.exe`, becomes the new version);
    - a zip is unpacked over the app's folder, so files the new version doesn't have, like settings, stay as they are.
 
-   Every file that gets replaced is copied to `<your folder>\_Old versions\<App> <old version>\` first. Nothing is deleted. Apps that winget only has as an installer say **installer only** and are left alone.
+   Every file that gets replaced is copied to `<your folder>\_Old versions\<App> <old version>\` first. Nothing is deleted.
+   - PortableApps.com packages: their installer is downloaded and opened with the folder filled in (those installers can't run silently). Check the folder and click **Install**; the app's `Data` folder, with your settings, is kept.
+   - Apps with their own updater: it's run in its own window. Click **Check Portable Apps** afterwards to see the new version.
+   - Apps that are only available as an installer say **installer only**; their download page is opened for you.
 
 Some apps don't put a version in their .exe (they show **No version in the exe**), and some write a different number there from winget's, so check the release notes if a result looks odd.
 
@@ -86,7 +93,7 @@ Some apps don't put a version in their .exe (they show **No version in the exe**
 Point the task at the script in the release folder (or `src\` in the repo) and tick **Run with highest privileges**:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Tools\Winget Update Manager v1.15\Winget-Update-Manager.ps1" -UpgradeAll -Silent
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Tools\Winget Update Manager v1.16\Winget-Update-Manager.ps1" -UpgradeAll -Silent
 ```
 
 Started without admin rights, it asks for them (UAC), waits for the elevated run and returns winget's exit code.
@@ -136,7 +143,7 @@ winget lists an update but has no installer that fits how the app is installed. 
 | Excluded apps | Stored by winget itself as pins (`winget pin list`) |
 | Portable apps folder | `PortableFolder` in `settings.json` (set with **Choose Folder...**) |
 | Which updates winget can't install ("Updates itself") | `%APPDATA%\Winget Update Manager\updates-itself.json` (delete it to check them all again) |
-| Portable app matches (winget package, chosen .exe, not in winget) | `%APPDATA%\Winget Update Manager\portable-apps.json`, keyed by each app's folder name |
+| Portable app matches (winget package, GitHub project, chosen .exe, not in winget) | `%APPDATA%\Winget Update Manager\portable-apps.json`, keyed by each app's folder name |
 | Files replaced by portable updates | `<your portable apps folder>\_Old versions\` |
 
 Settings from versions before v1.00 (`%APPDATA%\WingetUpdateManager`) are copied across on first run. There is no other configuration and no config file to edit.

@@ -11,6 +11,15 @@
 # into the app's folder. Every file it replaces is copied to
 # <folder>\_Old versions\<App> <old version>\ first. Folders starting with "_"
 # are never treated as apps.
+# Since v1.16 there are other places an update can come from, for apps winget
+# only has as an installer (or doesn't have at all):
+#   GitHub          the project's latest release, when it has a Windows zip (or
+#                   a single exe); unpacked the same way as a winget zip.
+#   PortableApps.com packages (App\AppInfo\appinfo.ini): the version on the
+#                   app's portableapps.com page; its installer is opened with the
+#                   folder filled in (those installers can't run silently).
+#   Its own updater updater.bat, AutoUpdater2.exe and the like, run as they are.
+#   Download page   anything else with a newer version: its homepage is opened.
 # ---------------------------------------------------------------------------
 $script:PortableFolder     = ''
 $script:portableMapPath    = Join-Path $env:APPDATA "$($script:AppName)\portable-apps.json"
@@ -21,6 +30,28 @@ $script:portableJobFile    = $null
 
 # Exes that are never an app's main program (uninstallers, updaters, helpers, bundled tools).
 $script:portableHelperPattern = '^(unins\d*|uninstall.*|.*uninst|.*updater.*|.*autoupdate.*|update|elevate|elevator|.*helper|.*svc|.*service|.*-cli|.*crashreport.*|ffmpeg|ffprobe|ffplay|yt-dlp|youtube-dl|7z|7za|curl|wget|aria2c)$'
+
+# An app's own updater, in the top of its folder: MPV's updater.bat, EMDB's AutoUpdater2.exe.
+$script:portableUpdaterPattern = '^(updater|update|auto-?updater\d*|check ?for ?updates?)\.(bat|cmd|exe)$'
+
+# Well-known apps that publish a Windows zip on GitHub, by folder or product name (as
+# ConvertTo-MatchKey writes it). Others are found from the GitHub link in their winget
+# package, or typed in under Match Selected.
+$script:PortableKnownRepos = @{
+    'feishin'            = 'jeffvli/feishin'
+    'dbbrowserforsqlite' = 'sqlitebrowser/sqlitebrowser'
+    'dbeaver'            = 'dbeaver/dbeaver'
+    'managarr'           = 'Dark-Alex-17/managarr'
+    'fastfetch'          = 'fastfetch-cli/fastfetch'
+    'ventoy'             = 'ventoy/Ventoy'
+    'crystaldiskinfo'    = 'hiyohiyo/CrystalDiskInfo'
+    'crystaldiskmark'    = 'hiyohiyo/CrystalDiskMark'
+    'keepassxc'          = 'keepassxreboot/keepassxc'
+    'rufus'              = 'pbatard/rufus'
+    'ytdlp'              = 'yt-dlp/yt-dlp'
+    'notepadplusplus'    = 'notepad-plus-plus/notepad-plus-plus'
+    'sharex'             = 'ShareX/ShareX'
+}
 
 function Update-PortableFolderTip {
     $btnPortableFolder.ToolTip = if ($script:PortableFolder) {
@@ -49,6 +80,7 @@ function Import-PortableMap {
         foreach ($p in @($json.PSObject.Properties)) {
             $script:portableMap[$p.Name] = [PSCustomObject]@{
                 Id = [string]$p.Value.Id; Exe = [string]$p.Value.Exe; NotInWinget = [bool]$p.Value.NotInWinget
+                Repo = [string]$p.Value.Repo; Asset = [string]$p.Value.Asset
             }
         }
     } catch {
@@ -71,7 +103,7 @@ function Export-PortableMap {
 function Get-PortableMapEntry {
     param([string]$Key)
     if (-not $script:portableMap.ContainsKey($Key)) {
-        $script:portableMap[$Key] = [PSCustomObject]@{ Id = ''; Exe = ''; NotInWinget = $false }
+        $script:portableMap[$Key] = [PSCustomObject]@{ Id = ''; Exe = ''; NotInWinget = $false; Repo = ''; Asset = '' }
     }
     return $script:portableMap[$Key]
 }
@@ -136,20 +168,36 @@ function Get-PortableExeInfo {
 
     # PortableApps.com packages (GIMPPortable.exe and so on): the exe is their launcher, with
     # the launcher's version. The app's own version and name are in App\AppInfo\appinfo.ini.
+    # Packages made by PortableApps.com (their Homepage is on portableapps.com) can be checked
+    # there; PackageVersion is the one to compare, as it counts the "Rev" too (3.2.6 Rev 3 = 3.2.6.3).
+    $paId = ''; $paPage = ''; $paPackage = ''; $paDisplay = ''
     $appInfo = Join-Path $Exe.DirectoryName 'App\AppInfo\appinfo.ini'
     if (Test-Path -LiteralPath $appInfo) {
         try {
             $ini = Get-Content -LiteralPath $appInfo -ErrorAction Stop
-            $display = ($ini | Where-Object { $_ -match '^\s*DisplayVersion\s*=' } | Select-Object -First 1) -replace '^[^=]*=\s*', ''
-            $package = ($ini | Where-Object { $_ -match '^\s*PackageVersion\s*=' } | Select-Object -First 1) -replace '^[^=]*=\s*', ''
-            $appName = ($ini | Where-Object { $_ -match '^\s*Name\s*=' } | Select-Object -First 1) -replace '^[^=]*=\s*', ''
+            $iniValue = { param($Key) (($ini | Where-Object { $_ -match "^\s*$Key\s*=" } | Select-Object -First 1) -replace '^[^=]*=\s*', '').Trim() }
+            $display = & $iniValue 'DisplayVersion'
+            $package = & $iniValue 'PackageVersion'
+            $appName = & $iniValue 'Name'
             $v = Get-VersionText $display -AllowPlain
             if (-not $v) { $v = Get-VersionText $package -AllowPlain }
             if ($v) { $version = $v }
             if ($appName) { $productName = ($appName -replace '(?i)\s*,?\s*Portable(\s+Edition)?', '').Trim() }
+            $iniHome = & $iniValue 'Homepage'
+            if ($iniHome -match '(?i)^(https?://)?(www\.)?portableapps\.com/') {
+                $paId = & $iniValue 'AppID'
+                $paPage = if ($iniHome -match '^https?://') { $iniHome } else { "https://$iniHome" }
+                $paPackage = Get-VersionText $package
+                $paDisplay = $display
+                if (-not $paPackage) { $paPackage = $version }
+            }
         } catch { }  # optional file: the exe's own version is used instead
     }
     return [PSCustomObject]@{
+        PaId        = $paId
+        PaPage      = $paPage
+        PaPackage   = $paPackage
+        PaDisplay   = $paDisplay
         Version     = $version
         ProductName = $productName
         Company     = if ($vi -and $vi.CompanyName) { $vi.CompanyName.Trim() } else { '' }
@@ -220,12 +268,66 @@ function Update-PortableRowFromDisk {
         $Row.ProductName = $info.ProductName
         $Row.Company     = $info.Company
         $Row.Description = $info.Description
+        $Row.PaId = $info.PaId; $Row.PaPage = $info.PaPage; $Row.PaPackage = $info.PaPackage
+        # PortableApps.com packages show their version as the site writes it (2.24 Rev 2).
+        if ($info.PaDisplay) { $Row.Version = $info.PaDisplay }
     } else {
         $Row.ExePath = ''; $Row.ExeName = ''; $Row.Version = ''; $Row.ProductName = ''; $Row.Company = ''; $Row.Description = ''
+        $Row.PaId = ''; $Row.PaPage = ''; $Row.PaPackage = ''
     }
+    $Row.SelfUpdater = Get-PortableSelfUpdater -Folder $Row.FolderPath
     $Row.Query    = Get-PortableSearchName $Row.Key
     $alt          = Get-PortableSearchName $Row.ProductName
     $Row.AltQuery = if ($alt -and (ConvertTo-MatchKey $alt) -ne (ConvertTo-MatchKey $Row.Query)) { $alt } else { '' }
+}
+
+function New-PortableRow {
+    # One app in the list. Every field is here from the start: PowerShell can't add one later.
+    param([string]$Name, [string]$FolderPath, [int]$Index)
+    return [PSCustomObject]@{
+        Name = $Name; Id = ''; Version = ''; Available = ''; Source = ''; Status = ''; SourceText = ''
+        Index = $Index; Key = $Name; FolderPath = $FolderPath; ExePath = ''; ExeName = ''
+        ProductName = ''; Company = ''; Description = ''; Query = ''; AltQuery = ''
+        Confirmed = $false; NotInWinget = $false; InstallerType = ''; Hits = @(); Homepage = ''
+        Kind = ''; Checked = $false
+        Repo = ''; RepoConfirmed = $false; AssetPattern = ''; GhVersion = ''; GhAsset = ''; GhUrl = ''; GhPage = ''; GhError = ''
+        PaId = ''; PaPage = ''; PaPackage = ''; PaVersion = ''; PaFile = ''; PaError = ''
+        SelfUpdater = ''
+    }
+}
+
+function Get-PortableSelfUpdater {
+    # The app's own updater in the top of its folder (relative path), or "yt-dlp.exe -U" for
+    # a folder that has yt-dlp and nothing else to update it. '' when there's none.
+    param([string]$Folder)
+    $files = @(Get-ChildItem -LiteralPath $Folder -File -ErrorAction SilentlyContinue)
+    $hit = $files | Where-Object { $_.Name -match $script:portableUpdaterPattern } |
+        Sort-Object { if ($_.Extension -eq '.bat' -or $_.Extension -eq '.cmd') { 0 } else { 1 } } | Select-Object -First 1
+    if ($hit) { return $hit.Name }
+    if ($files | Where-Object { $_.Name -eq 'yt-dlp.exe' }) { return 'yt-dlp.exe -U' }
+    return ''
+}
+
+function Get-PortableKnownRepo {
+    # A GitHub project from the built-in list, by folder name or product name.
+    param($Row)
+    foreach ($k in @((ConvertTo-MatchKey $Row.Query), (ConvertTo-MatchKey $Row.AltQuery), (ConvertTo-MatchKey $Row.Key))) {
+        if ($k -and $script:PortableKnownRepos.ContainsKey($k)) { return $script:PortableKnownRepos[$k] }
+    }
+    return ''
+}
+
+function ConvertTo-GitHubRepo {
+    # "https://github.com/jeffvli/feishin/releases" or "jeffvli/feishin" -> "jeffvli/feishin".
+    param([string]$Text)
+    if (-not $Text) { return '' }
+    $t = $Text.Trim()
+    $m = [regex]::Match($t, '(?i)github\.com/([A-Za-z0-9][\w\-\.]*)/([\w\-\.]+)')
+    if (-not $m.Success) { $m = [regex]::Match($t, '^([A-Za-z0-9][\w\-\.]*)/([\w\-\.]+)/?$') }
+    if (-not $m.Success) { return '' }
+    $repo = $m.Groups[2].Value -replace '\.git$', ''
+    if ($m.Groups[1].Value -in @('orgs', 'sponsors', 'topics', 'apps', 'marketplace') -or -not $repo) { return '' }
+    return "$($m.Groups[1].Value)/$repo"
 }
 
 function Get-PortableApp {
@@ -234,12 +336,7 @@ function Get-PortableApp {
     $dirs = @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -notlike '_*' -and $_.Name -notlike '.*' } | Sort-Object Name)
     foreach ($d in $dirs) {
-        $row = [PSCustomObject]@{
-            Name = $d.Name; Id = ''; Version = ''; Available = ''; Source = ''; Status = ''
-            Index = $rows.Count; Key = $d.Name; FolderPath = $d.FullName; ExePath = ''; ExeName = ''
-            ProductName = ''; Company = ''; Description = ''; Query = ''; AltQuery = ''
-            Confirmed = $false; NotInWinget = $false; InstallerType = ''; Hits = @()
-        }
+        $row = New-PortableRow -Name $d.Name -FolderPath $d.FullName -Index $rows.Count
         Update-PortableRowFromDisk -Row $row
         $entry = $script:portableMap[$d.Name]
         if ($entry -and $entry.NotInWinget) {
@@ -247,7 +344,15 @@ function Get-PortableApp {
         } elseif ($entry -and $entry.Id) {
             $row.Id = $entry.Id; $row.Source = 'winget'; $row.Confirmed = $true
         }
-        $row.Status = if (-not $row.ExePath) { 'No program found' } elseif ($row.NotInWinget) { 'Not in winget' } else { 'Checking...' }
+        if ($entry -and $entry.Repo) {
+            $row.Repo = $entry.Repo; $row.RepoConfirmed = $true; $row.AssetPattern = [string]$entry.Asset
+        } elseif (-not $row.NotInWinget -and -not $row.PaPage) {
+            # "Not in winget" (with no GitHub project) means: don't check this app at all.
+            $row.Repo = Get-PortableKnownRepo -Row $row
+        }
+        $row.Status = if (-not $row.ExePath) { 'No program found' }
+                      elseif ($row.NotInWinget -and -not $row.Repo) { if ($row.SelfUpdater) { 'Has its own updater' } else { 'Not in winget' } }
+                      else { 'Checking...' }
         $rows += $row
     }
     return $rows
@@ -274,25 +379,92 @@ function Compare-PortableVersion {
     return 0
 }
 
+function ConvertFrom-PaVersion {
+    # PortableApps.com writes "3.2.6 Rev 3" where the package says 3.2.6.3, and "2.24 Rev 2"
+    # where it says 2.24.0.2: the Rev is the fourth part.
+    param([string]$Text)
+    $m = [regex]::Match([string]$Text, '(\d+(?:\.\d+)*)\s*Rev\s*(\d+)', 'IgnoreCase')
+    if (-not $m.Success) { return (Get-VersionText $Text -AllowPlain) }
+    $parts = @($m.Groups[1].Value.Split('.'))
+    while ($parts.Count -lt 3) { $parts += '0' }
+    return (($parts[0..2] -join '.') + '.' + $m.Groups[2].Value)
+}
+
 function Update-PortableRowStatus {
+    # Works out where an app's update comes from (Kind) and what the list says about it.
+    # Kind: winget, github (both copied in), portableapps (its installer is opened),
+    # self (its own updater is run), page (its download page is opened), or '' (nothing to do).
     param($Row)
-    if (-not $Row.ExePath)  { $Row.Status = 'No program found'; return }
-    if ($Row.NotInWinget)   { $Row.Status = 'Not in winget'; $Row.Id = ''; $Row.Source = ''; $Row.Available = ''; return }
-    if (-not $Row.Id)       { $Row.Status = 'No match - use Match Selected'; return }
-    if (-not $Row.Available) {
-        $Row.Status = if ($Row.Confirmed) { "winget didn't find it" } else { 'No match - use Match Selected' }
+    $Row.Kind = ''; $Row.SourceText = ''
+    if (-not $Row.ExePath) { $Row.Status = 'No program found'; return }
+    $self = {
+        $Row.Kind = 'self'; $Row.SourceText = 'Its own updater'
+        $Row.Status = 'Has its own updater'
+    }
+
+    # PortableApps.com packages: their page has the version, their installer does the update.
+    if ($Row.PaPage -and -not $Row.NotInWinget) {
+        $Row.SourceText = 'PortableApps.com'; $Row.Homepage = $Row.PaPage
+        if (-not $Row.PaVersion) {
+            $Row.Status = if ($Row.PaError) { "Couldn't read PortableApps.com" } elseif ($Row.Checked) { 'Not on PortableApps.com' } else { 'Not checked' }
+            $Row.Kind = 'page'
+            return
+        }
+        $Row.Available = $Row.PaVersion
+        $cmp = Compare-PortableVersion -Local $Row.PaPackage -Latest (ConvertFrom-PaVersion $Row.PaVersion)
+        if ($null -eq $cmp) { $Row.Status = "Can't compare versions"; $Row.Kind = 'page' }
+        elseif ($cmp -eq -1) { $Row.Status = 'Update available (opens its installer)'; $Row.Kind = 'portableapps' }
+        else { $Row.Status = 'Up to date' }
         return
     }
-    $cmp = Compare-PortableVersion -Local $Row.Version -Latest $Row.Available
-    $text = if (-not $Row.Version) { 'No version in the exe' }
-            elseif ($null -eq $cmp) { "Can't compare versions" }
-            elseif ($cmp -eq -1) { 'Update available' }
-            else { 'Up to date' }
-    if ($Row.InstallerType -and $cmp -eq -1 -and $Row.InstallerType -notin @('portable', 'zip', 'zip/portable')) {
-        $text = 'Update available (installer only)'
+
+    # What winget says, as before.
+    $wText = ''; $wCmp = $null; $wCopyable = $false
+    if (-not $Row.NotInWinget -and $Row.Id -and $Row.Available -and $Row.Source -eq 'winget') {
+        $wCmp = Compare-PortableVersion -Local $Row.Version -Latest $Row.Available
+        $wCopyable = -not $Row.InstallerType -or $Row.InstallerType -in @('portable', 'zip', 'zip/portable')
+        $wText = if (-not $Row.Version) { 'No version in the exe' }
+                 elseif ($null -eq $wCmp) { "Can't compare versions" }
+                 elseif ($wCmp -eq -1) { if ($wCopyable) { 'Update available' } else { 'Update available (installer only)' } }
+                 else { 'Up to date' }
     }
-    if (-not $Row.Confirmed) { $text = "$text - check the match" }
-    $Row.Status = $text
+    if ($wText -eq 'Update available') {
+        $Row.Kind = 'winget'; $Row.SourceText = "winget: $($Row.Id)"
+        $Row.Status = if ($Row.Confirmed) { $wText } else { "$wText - check the match" }
+        return
+    }
+
+    # GitHub, for apps winget can't copy in (or doesn't know).
+    if ($Row.Repo -and $Row.GhVersion) {
+        $Row.SourceText = "GitHub: $($Row.Repo)"
+        $Row.Available = $Row.GhVersion
+        $cmp = Compare-PortableVersion -Local $Row.Version -Latest $Row.GhVersion
+        $text = if (-not $Row.Version) { 'No version in the exe' }
+                elseif ($null -eq $cmp) { "Can't compare versions" }
+                elseif ($cmp -eq -1) { if ($Row.GhUrl) { 'Update available' } else { 'Update available (no zip on GitHub)' } }
+                else { 'Up to date' }
+        if ($text -eq 'Update available') { $Row.Kind = 'github' }
+        elseif ($text -like 'Update available*') { $Row.Kind = 'page'; $Row.Homepage = $Row.GhPage }
+        elseif ($text -ne 'Up to date' -and $Row.SelfUpdater) { & $self; return }
+        if (-not $Row.RepoConfirmed) { $text = "$text - check the match" }
+        $Row.Status = $text
+        return
+    }
+
+    if ($wText) {
+        $Row.SourceText = "winget: $($Row.Id)"
+        if ($wText -eq 'Up to date') { $Row.Status = if ($Row.Confirmed) { $wText } else { "$wText - check the match" }; return }
+        if ($Row.SelfUpdater) { & $self; return }
+        if ($wText -like 'Update available*') { $Row.Kind = 'page' }
+        $Row.Status = if ($Row.Confirmed) { $wText } else { "$wText - check the match" }
+        return
+    }
+    if ($Row.SelfUpdater) { & $self; return }
+    if ($Row.NotInWinget) { $Row.Status = 'Not in winget'; $Row.Id = ''; $Row.Source = ''; $Row.Available = ''; return }
+    if ($Row.Repo -and $Row.GhError) { $Row.SourceText = "GitHub: $($Row.Repo)"; $Row.Status = "Couldn't read GitHub"; return }
+    if (-not $Row.Id) { $Row.Status = 'No match - use Match Selected'; return }
+    $Row.SourceText = "winget: $($Row.Id)"
+    $Row.Status = if ($Row.Confirmed) { "winget didn't find it" } else { 'No match - use Match Selected' }
 }
 
 function Select-PortableCandidate {
@@ -335,21 +507,47 @@ function Select-PortableCandidate {
     return $best
 }
 
+function Get-PortableKindText {
+    # What Update Selected will do for this app, in a few words.
+    param($Row)
+    switch ($Row.Kind) {
+        'winget'       { 'Download it with winget and copy it into the folder' }
+        'github'       { "Download $($Row.GhAsset) from GitHub and copy it into the folder" }
+        'portableapps' { 'Download it from PortableApps.com and open its installer' }
+        'self'         { "Run its own updater ($($Row.SelfUpdater))" }
+        'page'         { if ($Row.Homepage) { 'Open its download page' } else { '' } }
+        default        { '' }
+    }
+}
+
 function Show-PortableDetail {
     param($Row)
-    Set-DetailLink
+    Set-DetailLink -Homepage $(if ($Row.Homepage) { $Row.Homepage } elseif ($Row.GhPage) { $Row.GhPage } else { '' })
     $lines = @()
     if ($Row.ExeName)     { $lines += "Program: $($Row.ExeName)" }
     if ($Row.Version)     { $lines += "Version: $($Row.Version)" }
     if ($Row.ProductName) { $lines += "Product: $($Row.ProductName)" }
     if ($Row.Company)     { $lines += "Made by: $($Row.Company)" }
     $lines += "Folder: $($Row.FolderPath)"
+    if ($Row.SourceText)  { $lines += "Updates from: $($Row.SourceText)" }
+    if ($Row.Repo -and $Row.GhVersion) { $lines += "Newest on GitHub: $($Row.GhVersion)$(if ($Row.GhAsset) { " ($($Row.GhAsset))" } else { ', with no Windows zip' })" }
+    if ($Row.PaPage -and $Row.PaVersion) { $lines += "Newest on PortableApps.com: $($Row.PaVersion) (you have package $($Row.PaPackage))" }
+    if ($Row.SelfUpdater) { $lines += "Its own updater: $($Row.SelfUpdater)" }
+    $todo = Get-PortableKindText -Row $Row
     $what = if (-not $Row.ExePath) {
         "No .exe was found in this folder, so there's nothing to check. Match Selected lets you point at the program by hand."
+    } elseif ($todo -and $Row.Status -like 'Update available*') {
+        "Update Selected will: $todo."
+    } elseif ($Row.Kind -eq 'self') {
+        "Update Selected runs its own updater, which fetches the newest version itself."
+    } elseif ($Row.Status -like 'Up to date*') {
+        "This is the newest version."
     } elseif ($Row.NotInWinget) {
-        "You marked this one as not in winget, so it isn't checked. Match Selected can change that."
+        "You marked this one as not in winget, so it isn't checked. Match Selected can change that, or point it at a GitHub project."
+    } elseif ($Row.GhError -or $Row.PaError) {
+        "The check couldn't reach the website: $(@($Row.GhError, $Row.PaError) | Where-Object { $_ } | Select-Object -First 1)"
     } else {
-        "winget didn't find a package that looks like this app. Use Match Selected to search for it, or to mark it as not in winget."
+        "winget didn't find a package that looks like this app. Use Match Selected to search for it, give it a GitHub project, or mark it as not in winget."
     }
     Show-DetailsMessage -Title $Row.Name -Subtitle $Row.Status -Message (($lines -join "`r`n") + "`r`n`r`n" + $what)
 }
@@ -368,6 +566,54 @@ function Remove-PortableTemp {
     $script:portableTemp = $null; $script:portableJobFile = $null
 }
 
+function Select-GitHubAsset {
+    # The release file to use: one matching the saved pattern (the same kind of file as
+    # last time), otherwise the likeliest Windows 64-bit zip, or a single exe that isn't an
+    # installer. $null when there's nothing that can just be copied in.
+    param([object[]]$Assets, [string]$Pattern, [string]$ExeName)
+    $list = @($Assets | Where-Object { $_ -and $_.name })
+    if ($Pattern) {
+        $hit = $list | Where-Object { $_.name -match $Pattern } | Select-Object -First 1
+        if ($hit) { return $hit }
+    }
+    # A single-exe app whose release has that same exe (rufus-4.6.exe -> rufus-4.7.exe).
+    if ($ExeName) {
+        $exePattern = '^' + (([regex]::Split($ExeName, '\d+(?:\.\d+)+') | ForEach-Object { [regex]::Escape($_) }) -join '\d+(?:\.\d+)+') + '$'
+        $hit = $list | Where-Object { $_.name -match $exePattern } | Select-Object -First 1
+        if ($hit) { return $hit }
+    }
+    $best = $null; $bestScore = 0
+    foreach ($a in $list) {
+        $n = [string]$a.name
+        if ($n -notmatch '(?i)\.(zip|exe)$') { continue }
+        if ($n -match '(?i)(setup|install|\.msi|debug|symbols|pdb|source|src[-_.]|sha\d*|checksum|\.sig|\.asc)') { continue }
+        if ($n -match '(?i)(^|[-_.])(arm|arm64|aarch64|armv7|linux|mac|macos|darwin|osx|apple|android|freebsd)([-_.]|$)') { continue }
+        $has64 = $n -match '(?i)(x64|x86[-_]64|amd64|win64|64[-_]?bit)'
+        if (-not $has64 -and $n -match '(?i)(x86|i686|i386|win32|32[-_]?bit)') { continue }
+        $score = 1
+        if ($n -match '(?i)(win|windows|msvc|mingw)') { $score += 3 }
+        if ($has64) { $score += 2 }
+        if ($n -match '(?i)portable') { $score += 1 }
+        if ($n -match '(?i)\.zip$') { $score += 1 }
+        if ($score -gt $bestScore) { $best = $a; $bestScore = $score }
+    }
+    # Without "win" in its name, a file is only used when it's the release's one and only zip.
+    if ($best -and $bestScore -lt 4) {
+        $zips = @($list | Where-Object { $_.name -match '(?i)\.zip$' })
+        if (-not ($zips.Count -eq 1 -and $best.name -match '(?i)\.zip$')) { return $null }
+    }
+    return $best
+}
+
+function Get-AssetPattern {
+    # app-1.2.3-win-x64.zip -> a pattern that also matches app-1.2.4-win-x64.zip, so the
+    # next update picks the same kind of file.
+    param([string]$Name)
+    if (-not $Name) { return '' }
+    $parts = [regex]::Split($Name, '\d+(?:\.\d+)*')
+    return '^' + (($parts | ForEach-Object { [regex]::Escape($_) }) -join '\d+(?:\.\d+)*') + '$'
+}
+
 function Start-PortableScript {
     # Runs a background PowerShell script that works through a list of apps, so the
     # window stays usable and Cancel can stop it like any winget job.
@@ -376,7 +622,8 @@ function Start-PortableScript {
     $script:portableJobFile = Join-Path $tempDir "winget-update-manager-portable-$PID.json"
     $script:portableTemp    = Join-Path $tempDir "winget-update-manager-portable-$PID.ps1"
     # The two table readers the app uses itself, so search results are read the same way.
-    $helpers = (@('Get-WingetTableColumn', 'ConvertFrom-WingetUpgradeTable', 'ConvertTo-MatchKey', 'Select-PortableCandidate') | ForEach-Object {
+    $helpers = (@('Get-WingetTableColumn', 'ConvertFrom-WingetUpgradeTable', 'ConvertTo-MatchKey', 'Select-PortableCandidate',
+                  'Get-VersionText', 'ConvertTo-GitHubRepo', 'Select-GitHubAsset') | ForEach-Object {
         "function $_ {`r`n$((Get-Item "function:$_").ScriptBlock)`r`n}`r`n" }) -join ''
     $full = $Body.Replace('#HELPERS#', $helpers)
     [System.IO.File]::WriteAllText($script:portableJobFile, (ConvertTo-Json -InputObject @($Jobs) -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
@@ -391,32 +638,48 @@ function Start-PortableScript {
 $script:PortableCheckScript = @'
 param([string]$JobFile, [string]$Winget)
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }  # best effort: runs hidden, with no console of its own
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }  # older .NET: the default is used
+$ProgressPreference = 'SilentlyContinue'
 #HELPERS#
 $jobs = @(Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
 $common = @('--source', 'winget', '--accept-source-agreements', '--disable-interactivity')
+$web = @{ 'User-Agent' = 'Winget-Update-Manager'; 'Accept' = 'application/vnd.github+json' }
 function Get-ShowLine($Job, [string]$Id) {
-    # "winget show" gives the newest version and how it's packaged (zip, portable, inno, msi...).
+    # "winget show" gives the newest version and how it's packaged (zip, portable, inno, msi...),
+    # its homepage, and a GitHub project when one of its links points there.
     $lines = @(& $Winget show --id $Id --exact @common 2>&1 | ForEach-Object { [string]$_ })
-    $ver = ''; $type = ''; $nested = ''
+    $ver = ''; $type = ''; $nested = ''; $homepage = ''; $repo = ''
     foreach ($l in $lines) {
         if (-not $ver -and $l -match '^Version:\s*(.+?)\s*$') { $ver = $Matches[1] }
         elseif (-not $type -and $l -match '^\s*Installer Type:\s*(.+?)\s*$') { $type = $Matches[1] }
         elseif (-not $nested -and $l -match '^\s*Nested Installer Type:\s*(.+?)\s*$') { $nested = $Matches[1] }
+        elseif (-not $homepage -and $l -match '^Homepage:\s*(https?://\S+)') { $homepage = $Matches[1] }
+        if (-not $repo -and $l -match '^\s*(Homepage|Publisher Url|Publisher Support Url|Release Notes Url|Installer Url|Package Url):\s*(https?://(www\.)?github\.com/\S+)') {
+            $repo = ConvertTo-GitHubRepo $Matches[2]
+        }
     }
     # winget writes a zip as "portable (zip)" or "inno (zip)": what's inside, then "zip".
     if ($type -match '^(\S+)\s*\(zip\)$') { $type = "zip/$($Matches[1])" }
     elseif ($type -eq 'zip' -and $nested) { $type = "zip/$nested" }
-    return ("@@SHOW`t{0}`t{1}`t{2}" -f $Job.Index, $ver, $type)
+    $out = @(("@@SHOW`t{0}`t{1}`t{2}`t{3}" -f $Job.Index, $ver, $type, $homepage))
+    if ($repo) { $out += ("@@GHREPO`t{0}`t{1}" -f $Job.Index, $repo) }
+    return $out
 }
+function Test-Copyable([string]$Type) { return (-not $Type) -or $Type -in @('portable', 'zip', 'zip/portable') }
 $n = 0
 foreach ($j in $jobs) {
     $n++
     Write-Output ("@@STEP`t{0}`t{1}`t{2}" -f $n, $jobs.Count, $j.Name)
-    if ($j.Id) {
-        $line = Get-ShowLine -Job $j -Id $j.Id
-        Write-Output $line
-        $ver = $line.Split("`t")[2]
-        if ($ver) { Write-Output ("{0}: winget has {1} ({2})" -f $j.Name, $ver, $j.Id) }
+    $repo = [string]$j.Repo
+    $wingetCopyable = $false
+    if ($j.SkipWinget) {
+        # PortableApps.com packages and apps marked "not in winget".
+    } elseif ($j.Id) {
+        $show = @(Get-ShowLine -Job $j -Id $j.Id)
+        $show | ForEach-Object { Write-Output $_ }
+        $f = $show[0].Split("`t")
+        if (-not $repo -and $show.Count -gt 1) { $repo = $show[1].Split("`t")[2] }
+        if ($f[2]) { Write-Output ("{0}: winget has {1} ({2})" -f $j.Name, $f[2], $j.Id); $wingetCopyable = Test-Copyable $f[3] }
         else { Write-Output ("{0}: winget didn't find {1}" -f $j.Name, $j.Id) }
     } else {
         $found = 0
@@ -433,13 +696,60 @@ foreach ($j in $jobs) {
                 $pick = Select-PortableCandidate -Row $j -Hits $rows
                 if ($pick) {
                     Write-Output ("@@PICK`t{0}`t{1}" -f $j.Index, $pick.Id)
-                    Write-Output (Get-ShowLine -Job $j -Id $pick.Id)
+                    $show = @(Get-ShowLine -Job $j -Id $pick.Id)
+                    $show | ForEach-Object { Write-Output $_ }
+                    if (-not $repo -and $show.Count -gt 1) { $repo = $show[1].Split("`t")[2] }
+                    $wingetCopyable = Test-Copyable ($show[0].Split("`t")[3])
                     Write-Output ("{0}: looks like {1}" -f $j.Name, $pick.Id)
                 }
                 break
             }
         }
         if ($found -eq 0) { Write-Output ("{0}: nothing in winget by that name" -f $j.Name) }
+    }
+
+    # GitHub: the latest release, when winget can't copy the app in itself.
+    if ($repo -and -not $wingetCopyable) {
+        try {
+            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers $web -UseBasicParsing -TimeoutSec 25 -ErrorAction Stop
+            $ver = Get-VersionText ([string]$rel.tag_name)
+            if (-not $ver) { $ver = Get-VersionText ([string]$rel.name) }
+            if (-not $ver) { $ver = Get-VersionText ([string]$rel.tag_name) -AllowPlain }
+            $asset = Select-GitHubAsset -Assets @($rel.assets) -Pattern ([string]$j.AssetPattern) -ExeName ([string]$j.ExeFile)
+            $aName = if ($asset) { [string]$asset.name } else { '' }
+            $aUrl  = if ($asset) { [string]$asset.browser_download_url } else { '' }
+            Write-Output ("@@GH`t{0}`t{1}`t{2}`t{3}`t{4}`t{5}" -f $j.Index, $repo, $ver, $aName, $aUrl, [string]$rel.html_url)
+            Write-Output ("{0}: GitHub ({1}) has {2}{3}" -f $j.Name, $repo, $ver, $(if ($aName) { ", file $aName" } else { ', with no Windows zip to copy in' }))
+        } catch {
+            $msg = $_.Exception.Message -replace '[\t\r\n]+', ' '
+            if ($msg -match '404') { $msg = "no release found for $repo" }
+            elseif ($msg -match '403|rate limit') { $msg = 'GitHub says to wait a while (it only allows 60 checks an hour)' }
+            Write-Output ("@@GHFAIL`t{0}`t{1}`t{2}" -f $j.Index, $repo, $msg)
+            Write-Output ("{0}: couldn't check GitHub ({1}): {2}" -f $j.Name, $repo, $msg)
+        }
+    }
+
+    # PortableApps.com: the version on the app's page, and the installer's file name.
+    if ($j.PaPage) {
+        try {
+            $html = [string](Invoke-WebRequest -Uri $j.PaPage -UseBasicParsing -TimeoutSec 25 -Headers @{ 'User-Agent' = 'Winget-Update-Manager' } -ErrorAction Stop).Content
+            $vm = [regex]::Match($html, 'Version\s+(\d+(?:\.\d+)*(?:\s+Rev\s+\d+)?)', 'IgnoreCase')
+            $files = @([regex]::Matches($html, '[A-Za-z0-9_\-\.%]+\.paf\.exe') | ForEach-Object { [uri]::UnescapeDataString($_.Value) } | Select-Object -Unique)
+            $file = $files | Where-Object { $_ -like "$($j.PaId)_*" -and $_ -match '(?i)english' } | Select-Object -First 1
+            if (-not $file) { $file = $files | Where-Object { $_ -like "$($j.PaId)_*" } | Select-Object -First 1 }
+            if (-not $file) { $file = $files | Select-Object -First 1 }
+            if ($vm.Success) {
+                Write-Output ("@@PA`t{0}`t{1}`t{2}" -f $j.Index, $vm.Groups[1].Value, [string]$file)
+                Write-Output ("{0}: PortableApps.com has {1}" -f $j.Name, $vm.Groups[1].Value)
+            } else {
+                Write-Output ("@@PAFAIL`t{0}`tno version on the page" -f $j.Index)
+                Write-Output ("{0}: couldn't find a version on {1}" -f $j.Name, $j.PaPage)
+            }
+        } catch {
+            $msg = $_.Exception.Message -replace '[\t\r\n]+', ' '
+            Write-Output ("@@PAFAIL`t{0}`t{1}" -f $j.Index, $msg)
+            Write-Output ("{0}: couldn't read {1}: {2}" -f $j.Name, $j.PaPage, $msg)
+        }
     }
 }
 '@
@@ -465,14 +775,12 @@ function Start-DemoPortableCheck {
     $rows = @()
     foreach ($a in $script:DemoPortableApps) {
         $path = "$($script:PortableFolder)\$($a.Folder)"   # not Join-Path: the made-up drive isn't there
-        $rows += [PSCustomObject]@{
-            Name = $a.Folder; Id = ''; Version = [string]$a.Version; Available = ''; Source = ''; Status = ''
-            Index = $rows.Count; Key = $a.Folder; FolderPath = $path
-            ExePath = $(if ($a.Exe) { "$path\$($a.Exe)" } else { '' }); ExeName = [string]$a.Exe
-            ProductName = [string]$a.Product; Company = [string]$a.Company; Description = ''
-            Query = Get-PortableSearchName $a.Folder; AltQuery = ''
-            Confirmed = $false; NotInWinget = [bool]$a.NotInWinget; InstallerType = ''; Hits = @()
-        }
+        $row = New-PortableRow -Name $a.Folder -FolderPath $path -Index $rows.Count
+        $row.Version = [string]$a.Version
+        $row.ExePath = if ($a.Exe) { "$path\$($a.Exe)" } else { '' }; $row.ExeName = [string]$a.Exe
+        $row.ProductName = [string]$a.Product; $row.Company = [string]$a.Company
+        $row.Query = Get-PortableSearchName $a.Folder; $row.NotInWinget = [bool]$a.NotInWinget
+        $rows += $row
     }
     $script:portableRows = $rows
     $lines = @()
@@ -491,6 +799,22 @@ function Start-DemoPortableCheck {
     Complete-PortableCheck -Lines $lines
 }
 
+function Get-PortableCheckJob {
+    # What the background check needs to know about each app it looks up.
+    param([object[]]$Rows)
+    return @($Rows | Where-Object { $_.ExePath -and (-not $_.NotInWinget -or $_.Repo) } | ForEach-Object {
+        $pa = [bool]$_.PaPage
+        [PSCustomObject]@{
+            Index = $_.Index; Name = $_.Name; Id = $_.Id; Query = $_.Query; AltQuery = $_.AltQuery; Version = $_.Version
+            # PortableApps.com packages are checked there, not in winget (a search for "GIMP"
+            # would find the installed edition).
+            SkipWinget = $_.NotInWinget -or ($pa -and -not $_.Confirmed)
+            Repo = $_.Repo; AssetPattern = $_.AssetPattern; ExeFile = (Split-Path -Leaf $_.ExePath)
+            PaPage = $_.PaPage; PaId = $_.PaId
+        }
+    })
+}
+
 function Start-PortableCheck {
     if ($script:Demo) { Start-DemoPortableCheck; return }
     if (-not $script:PortableFolder -or -not (Test-Path -LiteralPath $script:PortableFolder -PathType Container)) {
@@ -507,9 +831,8 @@ function Start-PortableCheck {
     $script:portableRows = $rows
     Set-GridItem -Rows $rows -Mode 'portable'
 
-    $jobs = @($rows | Where-Object { $_.ExePath -and -not $_.NotInWinget } | ForEach-Object {
-        [PSCustomObject]@{ Index = $_.Index; Name = $_.Name; Id = $_.Id; Query = $_.Query; AltQuery = $_.AltQuery; Version = $_.Version }
-    })
+    $jobs = @(Get-PortableCheckJob -Rows $rows)
+    foreach ($r in $rows) { if ($r.Status -ne 'Checking...') { Update-PortableRowStatus -Row $r } }
     if ($jobs.Count -eq 0) {
         $msg = if ($rows.Count -eq 0) { 'No apps found in that folder.' } else { 'Nothing to check: no app here is matched to winget.' }
         Write-AppLog "$msg`r`n"
@@ -518,7 +841,7 @@ function Start-PortableCheck {
     }
     Start-PortableScript -Body $script:PortableCheckScript -Jobs $jobs -Mode 'portableCheck' `
         -StatusText 'Checking portable apps...' `
-        -LogPrefix "> Checking $($jobs.Count) of $($rows.Count) app(s) against winget. This takes a few seconds per app."
+        -LogPrefix "> Checking $($jobs.Count) of $($rows.Count) app(s) against winget, GitHub and PortableApps.com. This takes a few seconds per app."
 }
 
 function Complete-PortableCheck {
@@ -530,6 +853,23 @@ function Complete-PortableCheck {
         if ($p[0] -eq '@@SHOW' -and $p.Count -ge 4) {
             $row = $script:portableRows[[int]$p[1]]
             $row.Available = $p[2]; $row.InstallerType = $p[3].ToLowerInvariant()
+            if ($p.Count -ge 5 -and $p[4]) { $row.Homepage = $p[4] }
+        } elseif ($p[0] -eq '@@GHREPO' -and $p.Count -ge 3) {
+            # The GitHub project named in the winget package: as sure as the winget match.
+            $row = $script:portableRows[[int]$p[1]]
+            if (-not $row.Repo) { $row.Repo = $p[2]; $row.RepoConfirmed = $row.Confirmed }
+        } elseif ($p[0] -eq '@@GH' -and $p.Count -ge 7) {
+            $row = $script:portableRows[[int]$p[1]]
+            $row.Repo = $p[2]; $row.GhVersion = $p[3]; $row.GhAsset = $p[4]; $row.GhUrl = $p[5]; $row.GhPage = $p[6]; $row.GhError = ''
+        } elseif ($p[0] -eq '@@GHFAIL' -and $p.Count -ge 4) {
+            $row = $script:portableRows[[int]$p[1]]
+            $row.GhError = $p[3]
+        } elseif ($p[0] -eq '@@PA' -and $p.Count -ge 3) {
+            $row = $script:portableRows[[int]$p[1]]
+            $row.PaVersion = $p[2]; $row.PaFile = if ($p.Count -ge 4) { $p[3] } else { '' }; $row.PaError = ''
+        } elseif ($p[0] -eq '@@PAFAIL' -and $p.Count -ge 3) {
+            $row = $script:portableRows[[int]$p[1]]
+            $row.PaError = $p[2]
         } elseif ($p[0] -eq '@@PICK' -and $p.Count -ge 3) {
             $row = $script:portableRows[[int]$p[1]]
             $row.Id = $p[2]; $row.Source = 'winget'
@@ -541,6 +881,7 @@ function Complete-PortableCheck {
     }
     foreach ($row in $script:portableRows) {
         if ($hits.ContainsKey($row.Index)) { $row.Hits = $hits[$row.Index] }
+        $row.Checked = $true
         Update-PortableRowStatus -Row $row
     }
     Set-GridItem -Rows $script:portableRows -Mode 'portable'
@@ -549,7 +890,13 @@ function Complete-PortableCheck {
     $current = @($script:portableRows | Where-Object { $_.Status -like 'Up to date*' }).Count
     $toCheck = @($script:portableRows | Where-Object { $_.Status -like '*check the match' }).Count
     $noMatch = @($script:portableRows | Where-Object { $_.Status -like 'No match*' -or $_.Status -like "winget didn't*" }).Count
-    Write-AppLog ("`r`n{0} update(s) available, {1} up to date, {2} with a suggested match to check, {3} not matched.`r`n" -f $updates, $current, $toCheck, $noMatch)
+    $selfUpd = @($script:portableRows | Where-Object { $_.Kind -eq 'self' }).Count
+    Write-AppLog ("`r`n{0} update(s) available, {1} up to date, {2} with a suggested match to check, {3} not matched, {4} with their own updater.`r`n" -f $updates, $current, $toCheck, $noMatch, $selfUpd)
+    $byKind = @($script:portableRows | Where-Object { $_.Status -like 'Update available*' } | Group-Object Kind)
+    foreach ($g in $byKind) {
+        $how = switch ($g.Name) { 'winget' { 'copied in from winget' } 'github' { 'copied in from GitHub' } 'portableapps' { 'through the PortableApps.com installer' } 'page' { 'from the download page (opened for you)' } default { 'by hand' } }
+        Write-AppLog ("  {0} to update {1}: {2}`r`n" -f $g.Count, $how, (($g.Group | ForEach-Object Name) -join ', '))
+    }
     if ($toCheck -gt 0) {
         Write-AppLog "Suggested matches say "" - check the match"". Use Match Selected to confirm or change one; updating confirms it too.`r`n"
     }
@@ -687,7 +1034,7 @@ function Show-PortableMatchDialog {
     [xml]$matchXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="640" Height="640" MinWidth="520" MinHeight="480"
+        Width="640" Height="760" MinWidth="520" MinHeight="600"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="#FFF7EA" FontFamily="Segoe UI" FontSize="13" Foreground="#2B2340">
     <DockPanel Margin="16">
@@ -721,6 +1068,26 @@ function Show-PortableMatchDialog {
             <Button x:Name="MCancel" Content="Cancel" Tag="&#xE711;" Style="{DynamicResource LilacButton}" Margin="0,0,10,4" IsCancel="True"/>
             <Button x:Name="MUse" Content="Use This One" Tag="&#xE73E;" Style="{DynamicResource MintButton}" Margin="0,0,0,4" IsDefault="True"/>
         </StackPanel>
+        <Border DockPanel.Dock="Bottom" Style="{DynamicResource CardBox}" Padding="14,12" Margin="0,12,0,0">
+            <StackPanel>
+                <TextBlock Text="OR GET IT FROM GITHUB" Style="{DynamicResource CardTitle}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="MRepo" Style="{DynamicResource PillBox}"
+                             ToolTip="The app's GitHub page, such as https://github.com/owner/app, or just owner/app"/>
+                    <Button x:Name="MClearRepo" Grid.Column="1" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal"
+                            Width="34" MinWidth="34" Padding="0" Margin="6,0,0,0" ToolTip="Clear"/>
+                    <Button x:Name="MUseRepo" Grid.Column="2" Content="Use GitHub" Tag="&#xE896;" Style="{DynamicResource SkyButton}" Margin="8,0,0,0"
+                            ToolTip="Check this GitHub project's latest release for updates, instead of winget"/>
+                </Grid>
+                <TextBlock x:Name="MRepoHint" Foreground="#8A80A0" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Text="For apps winget only has as an installer. Paste the app's GitHub page; its newest release's Windows zip is used."/>
+            </StackPanel>
+        </Border>
         <Border Style="{DynamicResource CardBox}" Padding="14,12" Margin="0,12,0,0">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Top" Text="FIND IT IN WINGET" Style="{DynamicResource CardTitle}"/>
@@ -754,7 +1121,7 @@ function Show-PortableMatchDialog {
 
     # Handlers change these fields rather than variables, which would only be set
     # inside the handler.
-    $state = @{ Action = $null; Pick = $null; Exe = $Row.ExeName; ExePath = $Row.ExePath }
+    $state = @{ Action = $null; Pick = $null; Exe = $Row.ExeName; ExePath = $Row.ExePath; Repo = '' }
     $mInfo  = $dlg.FindName('MInfo')
     $mQuery = $dlg.FindName('MQuery')
     $mList  = $dlg.FindName('MList')
@@ -834,6 +1201,14 @@ function Show-PortableMatchDialog {
         $state.Action = 'use'; $state.Pick = $mList.SelectedItem.Tag; $dlg.DialogResult = $true
     } })
     $dlg.FindName('MNone').Add_Click({ Invoke-Safely { $state.Action = 'none'; $dlg.DialogResult = $true } })
+    $mRepo = $dlg.FindName('MRepo')
+    $mRepo.Text = [string]$Row.Repo
+    $dlg.FindName('MClearRepo').Add_Click({ Invoke-Safely { $mRepo.Clear(); [void]$mRepo.Focus() } })
+    $dlg.FindName('MUseRepo').Add_Click({ Invoke-Safely {
+        $repo = ConvertTo-GitHubRepo $mRepo.Text
+        if (-not $repo) { $dlg.FindName('MRepoHint').Text = 'That doesn''t look like a GitHub page. It should be like https://github.com/owner/app or owner/app.'; return }
+        $state.Action = 'github'; $state.Repo = $repo; $dlg.DialogResult = $true
+    } })
     $dlg.FindName('MExe').Add_Click({ Invoke-Safely {
         $pick = New-Object Microsoft.Win32.OpenFileDialog
         $pick.Title = "Which program is $($Row.Name)?"
@@ -857,6 +1232,16 @@ function Show-PortableMatchDialog {
     $entry = Get-PortableMapEntry -Key $Row.Key
     if ($exeChanged) { $entry.Exe = $state.Exe }
     switch ($state.Action) {
+        'github' {
+            # GitHub instead of winget: winget isn't checked for this app any more.
+            $entry.Id = ''; $entry.NotInWinget = $true
+            if ($entry.Repo -ne $state.Repo) { $entry.Asset = '' }
+            $entry.Repo = $state.Repo
+            $Row.Id = ''; $Row.Source = ''; $Row.Confirmed = $false; $Row.NotInWinget = $true; $Row.Available = ''
+            $Row.Repo = $state.Repo; $Row.RepoConfirmed = $true; $Row.AssetPattern = $entry.Asset
+            $Row.GhVersion = ''; $Row.GhAsset = ''; $Row.GhUrl = ''; $Row.GhError = ''
+            Write-AppLog "$($Row.Name) now gets its updates from GitHub ($($state.Repo)). Click Check Portable Apps to look for a new version.`r`n"
+        }
         'use' {
             $entry.Id = $state.Pick.Id; $entry.NotInWinget = $false
             $Row.Id = $state.Pick.Id; $Row.Source = 'winget'; $Row.Confirmed = $true; $Row.NotInWinget = $false
@@ -864,8 +1249,9 @@ function Show-PortableMatchDialog {
             Write-AppLog "$($Row.Name) is now matched to $($state.Pick.Id).`r`n"
         }
         'none' {
-            $entry.Id = ''; $entry.NotInWinget = $true
+            $entry.Id = ''; $entry.NotInWinget = $true; $entry.Repo = ''; $entry.Asset = ''
             $Row.Id = ''; $Row.Source = ''; $Row.Confirmed = $false; $Row.NotInWinget = $true; $Row.Available = ''
+            $Row.Repo = ''; $Row.RepoConfirmed = $false; $Row.GhVersion = ''; $Row.GhAsset = ''; $Row.GhUrl = ''
             Write-AppLog "$($Row.Name) is marked as not in winget, so it won't be checked.`r`n"
         }
     }
@@ -887,6 +1273,15 @@ param([string]$JobFile, [string]$Winget)
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }  # best effort: runs hidden, with no console of its own
 $jobs = @(Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }  # older .NET: the default is used
+$ProgressPreference = 'SilentlyContinue'   # the progress bar slows Invoke-WebRequest down a lot
+$web = @{ 'User-Agent' = 'Winget-Update-Manager' }
+function Test-Program([string]$Path) {
+    # A real program starts with "MZ"; a web page sent instead of the file doesn't.
+    if (-not (Test-Path -LiteralPath $Path) -or (Get-Item -LiteralPath $Path).Length -lt 50000) { return $false }
+    $fs = [System.IO.File]::OpenRead($Path)
+    try { return ($fs.ReadByte() -eq 0x4D -and $fs.ReadByte() -eq 0x5A) } finally { $fs.Dispose() }
+}
 
 function Get-YamlValue([string[]]$Lines, [string]$Name) {
     foreach ($l in $Lines) {
@@ -917,18 +1312,61 @@ foreach ($j in $jobs) {
     try {
         $dl = Join-Path $tmp 'download'
         New-Item -ItemType Directory -Path $dl -Force -ErrorAction Stop | Out-Null
-        Write-Output "> winget download --id $($j.Id) --exact"
-        & $Winget download --id $j.Id --exact --source winget --download-directory $dl --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 |
-            ForEach-Object { $t = [string]$_; if ($t.Trim()) { Write-Output "  $t" } }
-        $files = @(Get-ChildItem -LiteralPath $dl -File -Recurse -ErrorAction SilentlyContinue)
-        $yaml  = $files | Where-Object { $_.Extension -in '.yaml', '.yml' } | Select-Object -First 1
-        $inst  = $files | Where-Object { $_.Extension -notin '.yaml', '.yml' } | Sort-Object Length -Descending | Select-Object -First 1
-        if (-not $inst) { throw "winget didn't download anything (see above)." }
-        $ylines = if ($yaml) { @(Get-Content -LiteralPath $yaml.FullName -Encoding UTF8) } else { @() }
-        $type   = (Get-YamlValue $ylines 'InstallerType').ToLowerInvariant()
-        $nested = (Get-YamlValue $ylines 'NestedInstallerType').ToLowerInvariant()
-        if (-not $type) { $type = if ($inst.Extension -eq '.zip') { 'zip' } elseif ($inst.Extension -eq '.exe') { 'exe' } else { $inst.Extension.TrimStart('.') } }
-        Write-Output "  Downloaded $($inst.Name) ($type$(if ($nested) { ", holding $nested" }))"
+
+        if ($j.Kind -eq 'portableapps') {
+            # PortableApps.com installers can't run silently: it's opened with the folder filled in,
+            # and keeps the app's Data folder (your settings) as it is.
+            if (-not $j.PaFile) { throw 'NOPAF' }
+            $file = Join-Path $dl $j.PaFile
+            # download2 is PortableApps.com's own server (tested 2026-12-31); the redirect to a
+            # SourceForge mirror is the fallback.
+            $urls = @(
+                "https://download2.portableapps.com/portableapps/$($j.PaId)/$([uri]::EscapeDataString($j.PaFile))",
+                "https://portableapps.com/redirect/?a=$($j.PaId)&s=s&d=sfpa&f=$([uri]::EscapeDataString($j.PaFile))")
+            $got = $false
+            foreach ($u in $urls) {
+                Write-Output "> Downloading $($j.PaFile)"
+                try {
+                    Invoke-WebRequest -Uri $u -OutFile $file -UseBasicParsing -TimeoutSec 600 -Headers $web -ErrorAction Stop
+                    if (Test-Program $file) { $got = $true; break }
+                    Write-Output '  That link sent a web page, not the installer. Trying another.'
+                } catch { Write-Output "  Didn't work: $($_.Exception.Message -replace '[\r\n]+', ' ')" }
+            }
+            if (-not $got) { throw 'NOPAF' }
+            $parent = Split-Path -Parent $j.Folder
+            $leaf = Split-Path -Leaf $j.Folder
+            $argList = if ($leaf -eq $j.PaId) { @("/DESTINATION=$parent\") } else { @() }
+            Write-Output "  Opening the installer. Check it says $($j.Folder), then click Install."
+            if (-not $argList) { Write-Output "  The folder isn't called $($j.PaId), so pick $($j.Folder) in the installer yourself." }
+            $proc = if ($argList) { Start-Process -FilePath $file -ArgumentList $argList -PassThru } else { Start-Process -FilePath $file -PassThru }
+            $proc.WaitForExit()
+            Write-Output "  The installer has closed."
+            Write-Output ("@@DONE`t{0}`tok`t{1}" -f $j.Index, $j.Exe.Substring($j.Folder.Length).TrimStart('\'))
+            continue
+        }
+
+        if ($j.Kind -eq 'github') {
+            $file = Join-Path $dl $j.AssetName
+            Write-Output "> Downloading $($j.AssetName) from GitHub ($($j.Repo))"
+            Invoke-WebRequest -Uri $j.AssetUrl -OutFile $file -UseBasicParsing -TimeoutSec 900 -Headers $web -ErrorAction Stop
+            $inst = Get-Item -LiteralPath $file
+            $type = if ($inst.Extension -eq '.zip') { 'zip' } elseif ($inst.Extension -eq '.exe') { 'portable' } else { $inst.Extension.TrimStart('.') }
+            $nested = ''
+            Write-Output ("  Downloaded {0} ({1:N1} MB)" -f $inst.Name, ($inst.Length / 1MB))
+        } else {
+            Write-Output "> winget download --id $($j.Id) --exact"
+            & $Winget download --id $j.Id --exact --source winget --download-directory $dl --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 |
+                ForEach-Object { $t = [string]$_; if ($t.Trim()) { Write-Output "  $t" } }
+            $files = @(Get-ChildItem -LiteralPath $dl -File -Recurse -ErrorAction SilentlyContinue)
+            $yaml  = $files | Where-Object { $_.Extension -in '.yaml', '.yml' } | Select-Object -First 1
+            $inst  = $files | Where-Object { $_.Extension -notin '.yaml', '.yml' } | Sort-Object Length -Descending | Select-Object -First 1
+            if (-not $inst) { throw "winget didn't download anything (see above)." }
+            $ylines = if ($yaml) { @(Get-Content -LiteralPath $yaml.FullName -Encoding UTF8) } else { @() }
+            $type   = (Get-YamlValue $ylines 'InstallerType').ToLowerInvariant()
+            $nested = (Get-YamlValue $ylines 'NestedInstallerType').ToLowerInvariant()
+            if (-not $type) { $type = if ($inst.Extension -eq '.zip') { 'zip' } elseif ($inst.Extension -eq '.exe') { 'exe' } else { $inst.Extension.TrimStart('.') } }
+            Write-Output "  Downloaded $($inst.Name) ($type$(if ($nested) { ", holding $nested" }))"
+        }
 
         $backup = Join-Path $j.BackupRoot ("{0} {1}" -f $j.Name, $(if ($j.OldVersion) { $j.OldVersion } else { 'old' }))
         $b = 2
@@ -995,6 +1433,11 @@ foreach ($j in $jobs) {
             Write-Output ("@@DONE`t{0}`tinstaller`t{1}" -f $j.Index, $type)
         }
     } catch {
+        if ($_.Exception.Message -eq 'NOPAF') {
+            Write-Output "  Couldn't download the installer, so its PortableApps.com page will open for you to get it there. Nothing was changed."
+            Write-Output ("@@DONE`t{0}`tpage`t{1}" -f $j.Index, $j.Page)
+            continue
+        }
         Write-Output "  PROBLEM: $($_.Exception.Message)"
         if ($backup -and (Test-Path -LiteralPath $backup)) { Write-Output "  Anything already replaced has its old copy in $backup" }
         Write-Output ("@@DONE`t{0}`tfailed`t{1}" -f $j.Index, ($_.Exception.Message -replace '[\t\r\n]+', ' '))
@@ -1003,6 +1446,29 @@ foreach ($j in $jobs) {
     }
 }
 '@
+
+function Start-PortableSelfUpdater {
+    # Runs an app's own updater in its own window, from the app's folder, as it would be
+    # run by hand. updater.bat and the like get a console; "yt-dlp.exe -U" too, kept open.
+    param($Row)
+    $u = [string]$Row.SelfUpdater
+    try {
+        if ($u -eq 'yt-dlp.exe -U') {
+            Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -WorkingDirectory $Row.FolderPath `
+                -ArgumentList '/d /k "yt-dlp.exe -U"' | Out-Null
+        } elseif ($u -match '\.(bat|cmd)$') {
+            Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -WorkingDirectory $Row.FolderPath `
+                -ArgumentList "/d /c `"`"$(Join-Path $Row.FolderPath $u)`"`"" | Out-Null
+        } else {
+            Start-Process -FilePath (Join-Path $Row.FolderPath $u) -WorkingDirectory $Row.FolderPath | Out-Null
+        }
+        Write-AppLog "Started $($Row.Name)'s own updater ($u). When it's finished, click Check Portable Apps to see the new version.`r`n"
+        return $true
+    } catch {
+        Write-AppLog "Couldn't start $($Row.Name)'s updater ($u): $($_.Exception.Message)`r`n"
+        return $false
+    }
+}
 
 function Start-PortableUpdate {
     param([object[]]$Items)
@@ -1013,45 +1479,52 @@ function Start-PortableUpdate {
     }
     if (@($Items).Count -eq 0) {
         [void](Show-FriendlyDialog -Kind Info -Title 'Pick some apps first' -YesText 'Got it' `
-            -Message "Click an app with ""Update available"" to select it. Hold Ctrl to pick a few, or Shift to pick a whole run of them.")
+            -Message "Click an app with ""Update available"" or ""Has its own updater"" to select it. Hold Ctrl to pick a few, or Shift to pick a whole run of them.")
         return
     }
-    $ready   = @($Items | Where-Object { $_.Status -like 'Update available*' -and $_.Status -notlike '*installer only*' })
+    # What each one needs: copied in (winget, GitHub), its installer (PortableApps.com),
+    # its own updater, or its download page.
+    $ready   = @($Items | Where-Object { ($_.Status -like 'Update available*' -and $_.Kind -in @('winget', 'github', 'portableapps', 'page')) -or $_.Kind -eq 'self' })
+    $ready   = @($ready | Where-Object { $_.Kind -ne 'page' -or $_.Homepage })
     $skipped = @($Items | Where-Object { $_ -notin $ready })
     if ($ready.Count -eq 0) {
-        $why = if (@($Items | Where-Object { $_.Status -like '*installer only*' }).Count -gt 0) {
-            "winget only has an installer for that, which can't be copied into a folder. Get it from the app's homepage (Details pane) instead."
-        } else { "None of the selected apps has an update waiting. Pick ones that say ""Update available""." }
+        $why = if (@($Items | Where-Object { $_.Status -like 'Update available*' }).Count -gt 0) {
+            "There's no download page to open for that one. Try the Homepage button in the Details pane."
+        } else { "None of the selected apps has an update waiting. Pick ones that say ""Update available"" or ""Has its own updater""." }
         [void](Show-FriendlyDialog -Kind Info -Title 'Nothing to update' -YesText 'OK' -Message $why)
         return
     }
 
     # Suggested matches get confirmed here, so a wrong guess can't overwrite an app.
-    $unconfirmed = @($ready | Where-Object { -not $_.Confirmed })
+    $unconfirmed = @($ready | Where-Object { ($_.Kind -eq 'winget' -and -not $_.Confirmed) -or ($_.Kind -eq 'github' -and -not $_.RepoConfirmed) })
     if ($unconfirmed.Count -gt 0) {
         $ok = Show-FriendlyDialog -Kind Question -Title 'Are these the right apps?' `
             -Message "These were matched by name. If any is wrong, click Not now and fix it with Match Selected." `
-            -Items @($unconfirmed | ForEach-Object { [PSCustomObject]@{ Name = $_.Name; Id = $_.Id } }) -ItemsTitle 'YOUR APP AND ITS WINGET PACKAGE' `
-            -YesText 'Yes, they match' -NoText 'Not now'
+            -Items @($unconfirmed | ForEach-Object { [PSCustomObject]@{ Name = $_.Name; Id = $(if ($_.Kind -eq 'github') { "GitHub: $($_.Repo)" } else { $_.Id }) } }) `
+            -ItemsTitle 'YOUR APP AND WHERE ITS UPDATE COMES FROM' -YesText 'Yes, they match' -NoText 'Not now'
         if (-not $ok) { return }
         foreach ($r in $unconfirmed) {
             $entry = Get-PortableMapEntry -Key $r.Key
-            $entry.Id = $r.Id; $entry.NotInWinget = $false
-            $r.Confirmed = $true
+            if ($r.Kind -eq 'github') {
+                $entry.Repo = $r.Repo; $r.RepoConfirmed = $true
+            } else {
+                $entry.Id = $r.Id; $entry.NotInWinget = $false; $r.Confirmed = $true
+            }
             Update-PortableRowStatus -Row $r
         }
         Export-PortableMap
         $dataGrid.Items.Refresh()
     }
 
-    # Files in use can't be replaced.
+    # Files in use can't be replaced (and updaters want the app closed too).
+    $needClosed = @($ready | Where-Object { $_.Kind -ne 'page' })
     $running = @()
     try {
         foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
             $path = $null
             try { $path = $p.Path } catch { }  # many system processes can't be read; they're skipped
             if (-not $path) { continue }
-            foreach ($r in $ready) {
+            foreach ($r in $needClosed) {
                 if ($path.StartsWith($r.FolderPath + '\', [StringComparison]::OrdinalIgnoreCase)) { $running += "$($r.Name) ($($p.ProcessName))" }
             }
         }
@@ -1064,20 +1537,36 @@ function Start-PortableUpdate {
     }
 
     $backupRoot = Join-Path $script:PortableFolder '_Old versions'
-    $note = "Winget downloads each new version and copies it into the app's folder. Every file it replaces is kept in $backupRoot first, and your settings files are left alone."
-    if ($skipped.Count -gt 0) { $note += "`r`n`r`n$($skipped.Count) of the selected apps have no update to copy in, so they're skipped." }
+    $note = "Each app is updated the way that suits it. Files that get copied over are kept in $backupRoot first, and your settings files are left alone."
+    if (@($ready | Where-Object { $_.Kind -eq 'portableapps' }).Count -gt 0) {
+        $note += "`r`n`r`nPortableApps.com installers open one at a time, with the folder filled in: check it, then click Install."
+    }
+    if ($skipped.Count -gt 0) { $note += "`r`n`r`n$($skipped.Count) of the selected apps have nothing to update, so they're skipped." }
     $confirm = Show-FriendlyDialog -Kind Question -Title 'Update these portable apps?' -Message $note `
-        -Items @($ready | ForEach-Object { [PSCustomObject]@{ Name = $_.Name; Id = "$($_.Version) to $($_.Available)" } }) `
+        -Items @($ready | ForEach-Object {
+            $ver = if ($_.Kind -eq 'self') { 'newest' } else { "$($_.Version) to $($_.Available)" }
+            [PSCustomObject]@{ Name = $_.Name; Id = "$($ver): $(Get-PortableKindText -Row $_)" }
+        }) `
         -ItemsTitle $(if ($ready.Count -eq 1) { 'THIS APP' } else { "THESE $($ready.Count) APPS" }) -YesText 'Yes, update' -NoText 'Not now'
     if (-not $confirm) { return }
 
-    $jobs = @($ready | ForEach-Object {
+    # Download pages and own updaters start straight away; the rest go to the background job.
+    $txtLog.Clear()
+    foreach ($r in @($ready | Where-Object { $_.Kind -eq 'page' })) {
+        Write-AppLog "Opening the download page for $($r.Name): $($r.Homepage)`r`n"
+        Open-Url $r.Homepage
+    }
+    foreach ($r in @($ready | Where-Object { $_.Kind -eq 'self' })) { [void](Start-PortableSelfUpdater -Row $r) }
+
+    $jobs = @($ready | Where-Object { $_.Kind -in @('winget', 'github', 'portableapps') } | ForEach-Object {
         [PSCustomObject]@{
             Index = $_.Index; Name = $_.Name; Id = $_.Id; Folder = $_.FolderPath; Exe = $_.ExePath
-            OldVersion = $_.Version; NewVersion = $_.Available; BackupRoot = $backupRoot
+            OldVersion = $(if ($_.Kind -eq 'portableapps') { $_.PaPackage } else { $_.Version }); NewVersion = $_.Available; BackupRoot = $backupRoot
+            Kind = $_.Kind; Repo = $_.Repo; AssetName = $_.GhAsset; AssetUrl = $_.GhUrl
+            PaId = $_.PaId; PaFile = $_.PaFile; Page = $(if ($_.PaPage) { $_.PaPage } else { $_.Homepage })
         }
     })
-    $txtLog.Clear()
+    if ($jobs.Count -eq 0) { $txtStatus.Text = 'Started - see the log.'; return }
     Start-PortableScript -Body $script:PortableUpdateScript -Jobs $jobs -Mode 'portableUpdate' `
         -StatusText 'Updating portable apps...' -LogPrefix "> Updating $($jobs.Count) portable app(s)"
 }
@@ -1085,7 +1574,7 @@ function Start-PortableUpdate {
 function Complete-PortableUpdate {
     param([string[]]$Lines)
     Remove-PortableTemp
-    $ok = 0; $installer = 0; $failed = 0
+    $ok = 0; $installer = 0; $failed = 0; $updated = @()
     foreach ($l in $Lines) {
         $p = $l.Split("`t")
         if ($p[0] -ne '@@DONE' -or $p.Count -lt 4) { continue }
@@ -1096,7 +1585,19 @@ function Complete-PortableUpdate {
                 # Keep a chosen exe pointing at the right file when its name changed.
                 $entry = $script:portableMap[$row.Key]
                 if ($entry -and $entry.Exe -and $entry.Exe -ne $p[3]) { $entry.Exe = $p[3]; Export-PortableMap }
+                # GitHub: next time, pick the same kind of file from the release.
+                if ($row.Kind -eq 'github' -and $row.GhAsset) {
+                    $entry = Get-PortableMapEntry -Key $row.Key
+                    $entry.Repo = $row.Repo; $entry.Asset = Get-AssetPattern $row.GhAsset
+                    $row.AssetPattern = $entry.Asset
+                    Export-PortableMap
+                }
                 Update-PortableRowFromDisk -Row $row
+                $updated += $row
+            }
+            'page' {
+                $installer++
+                if ($p[3]) { Open-Url $p[3] }
             }
             'installer' { $installer++; $row.InstallerType = $p[3] }
             default     { $failed++ }
@@ -1105,8 +1606,8 @@ function Complete-PortableUpdate {
     }
     $dataGrid.Items.Refresh()
     Update-ViewLabel
-    $stillOld = @($script:portableRows | Where-Object { $_.Status -like 'Update available*' -and $_.Status -notlike '*installer only*' -and $_.Confirmed })
-    Write-AppLog ("`r`n===== Portable update summary: {0} updated, {1} installer only, {2} with problems =====`r`n" -f $ok, $installer, $failed)
+    $stillOld = @($updated | Where-Object { $_.Status -like 'Update available*' -and $_.Kind -in @('winget', 'github') -and ($_.Confirmed -or $_.RepoConfirmed) })
+    Write-AppLog ("`r`n===== Portable update summary: {0} updated, {1} left for you to get from their page, {2} with problems =====`r`n" -f $ok, $installer, $failed)
     foreach ($r in $stillOld) {
         Write-AppLog ("Note: {0} still reads as {1} after updating. Some apps don't put their real version in the exe; if it runs fine, it's the new one.`r`n" -f $r.Name, $r.Version)
     }

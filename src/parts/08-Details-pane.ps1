@@ -37,7 +37,7 @@ function Show-PackageDetail {
     $script:detailsItem = $item
     Set-DetailLink
 
-    if ($script:gridMode -eq 'portable' -and -not $item.Id) {
+    if ($script:gridMode -eq 'portable' -and (-not $item.Id -or $item.Kind -in @('github', 'portableapps', 'self') -or $item.SourceText -like 'GitHub*')) {
         Stop-DetailLookup
         Show-PortableDetail -Row $item
         return

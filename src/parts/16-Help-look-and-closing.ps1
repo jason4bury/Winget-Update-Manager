@@ -33,10 +33,20 @@ Export List saves the apps on this PC to a file; Import List on the other PC ins
 ## Portable apps
 For programs that run from a folder instead of being installed.
 1. Choose Folder picks the folder they're in (each app in its own folder inside it).
-2. Check Portable Apps reads each app's version from its .exe and compares it with winget.
-3. Apps are matched to winget by name: a suggested match says "check the match" until you confirm it, either with Match Selected (which can also mark an app as not in winget, or pick a different .exe; the x beside its search box empties it) or when you update it.
+2. Check Portable Apps reads each app's version from its .exe and looks for a newer one. The Updates from column says where.
+3. Apps are matched to winget by name: a suggested match says "check the match" until you confirm it, either with Match Selected (which can also mark an app as not in winget, pick a different .exe, or point it at a GitHub project; the x beside each box empties it) or when you update it.
+## Where updates come from
+- winget, when it has the app as a zip or a single .exe.
+- GitHub, when winget only has an installer (or doesn't have the app) and the app's GitHub project has a Windows zip in its latest release. Many are found by themselves; for others, paste the GitHub page into Match Selected.
+- PortableApps.com, for apps from there (GIMP Portable and so on): the version on the app's page is checked.
+- Its own updater, for apps that come with one (an updater.bat, AutoUpdater.exe and the like).
 ## Updating them
-Update Selected downloads the new version with winget and copies it into the app's folder. Every file it replaces is kept in _Old versions inside your portable apps folder first, and settings files are left alone. Close the apps before updating. Apps that winget only has as an installer say "installer only" and are left for you to install.
+Update Selected does what suits each app:
+- winget and GitHub: downloads the new version and copies it into the app's folder. Every file it replaces is kept in _Old versions inside your portable apps folder first, and settings files are left alone.
+- PortableApps.com: downloads its installer and opens it with the folder filled in. Check the folder, then click Install; your Data folder is kept.
+- Its own updater: runs it in its own window. Click Check Portable Apps afterwards to see the new version.
+- Installer only: opens the app's download page.
+Close the apps before updating.
 
 === Details and options
 ## Details and the log

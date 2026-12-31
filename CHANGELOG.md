@@ -8,6 +8,21 @@ numbering (1.0.0 to 1.15.4, as "WinGet GUI") is kept in
 
 ## [Unreleased]
 
+## [1.16] - 2026-12-31
+
+### Added
+- **Portable apps can be updated from more places**, not just winget. A new **Updates from** column (where the Id used to be) says which one each app uses:
+  - **GitHub**: for apps winget only has as an installer, or doesn't have at all, the latest release on the app's GitHub project is checked. If it has a Windows zip (or a single .exe), Update Selected downloads it and copies it in the same way as a winget zip, keeping replaced files in `_Old versions`. The project is found from the GitHub link in the winget package or a short built-in list (Feishin, DB Browser for SQLite, DBeaver, Managarr, CrystalDiskInfo and others), or you can paste it in.
+  - **PortableApps.com**: packages from there (GIMP Portable, CDex Portable and the like) are checked against the version on their portableapps.com page, counting the "Rev". Update Selected downloads the installer and opens it with the folder filled in; check it and click Install. If the download doesn't work, the app's page opens instead.
+  - **Its own updater**: apps with an updater of their own (an `updater.bat`, `AutoUpdater2.exe` and the like, or `yt-dlp.exe -U`) say **Has its own updater**, and Update Selected runs it in its own window.
+  - **Download page**: apps that are only available as an installer now have their download page opened by Update Selected, instead of only being told to go and find it.
+- **Match Selected** has an **Or get it from GitHub** box, with a Clear button, to point an app at its GitHub project.
+- The Details pane for a portable app says where its update comes from, the newest version found there, and what Update Selected will do.
+
+### Changed
+- The check's summary in the log also says how many apps have their own updater, and which apps can be updated from where.
+- Help and the README describe the new update sources.
+
 ## [1.15] - 2026-12-27
 
 ### Changed
